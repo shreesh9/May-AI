@@ -33,7 +33,7 @@ src-tauri/target/
 config.local.toml
 
 # Downloaded AI models, audio, and runtime logs
-models/
+/models/
 *.onnx
 *.onnx.data
 *.bin

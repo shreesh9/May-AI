@@ -1,0 +1,18 @@
+[package]
+name = "may-ai-desktop"
+version = "0.1.0"
+description = "May AI desktop HUD shell"
+authors = ["May AI Contributors"]
+edition = "2021"
+
+[lib]
+name = "may_ai_desktop_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.2", features = [] }
+
+[dependencies]
+tauri = { version = "2.5", default-features = false, features = ["wry", "compression", "common-controls-v6", "dynamic-acl"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
