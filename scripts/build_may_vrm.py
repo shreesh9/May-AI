@@ -75,16 +75,28 @@ def replace_image(gltf: dict, bin_blob: bytearray, img_idx: int, im: Image.Image
     gltf["images"][img_idx]["mimeType"] = "image/png"
 
 
-def style_crimson_hair(im: Image.Image) -> Image.Image:
+def style_black_hair(im: Image.Image) -> Image.Image:
+    """Style jet obsidian-black hair with subtle crimson sheen on highlights."""
     arr = np.array(im, dtype=np.float32)
-    h, w, _ = arr.shape
+    h, _w, _ = arr.shape
     lum = (0.299 * arr[..., 0] + 0.587 * arr[..., 1] + 0.114 * arr[..., 2]) / 255.0
     y_grad = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
 
-    # Deep crimson roots -> intense ruby-crimson body -> luminous red highlights
-    r = np.clip(45.0 + lum * 215.0 + y_grad * 35.0, 0, 255)
-    g = np.clip(4.0 + (lum**2.2) * 34.0, 0, 255)
-    b = np.clip(12.0 + (lum**2.0) * 52.0, 0, 255)
+    # Deep jet-black base with faint crimson-wine tint in glossy highlights
+    r = np.clip(10.0 + (lum**1.6) * 58.0 + y_grad * 10.0, 0, 255)
+    g = np.clip(9.0 + (lum**2.1) * 26.0, 0, 255)
+    b = np.clip(12.0 + (lum**2.0) * 30.0, 0, 255)
+    out = np.stack([r, g, b, arr[..., 3]], axis=-1).astype(np.uint8)
+    return Image.fromarray(out, mode="RGBA")
+
+
+def style_crimson_rim_matcap(im: Image.Image) -> Image.Image:
+    """Tint hair rim matcap into dark crimson sheen."""
+    arr = np.array(im, dtype=np.float32)
+    lum = (0.299 * arr[..., 0] + 0.587 * arr[..., 1] + 0.114 * arr[..., 2]) / 255.0
+    r = np.clip(lum * 220.0, 0, 255)
+    g = np.clip(lum * 20.0, 0, 255)
+    b = np.clip(lum * 38.0, 0, 255)
     out = np.stack([r, g, b, arr[..., 3]], axis=-1).astype(np.uint8)
     return Image.fromarray(out, mode="RGBA")
 
@@ -170,6 +182,20 @@ def style_gothic_top(im: Image.Image) -> Image.Image:
     return Image.fromarray(out, mode="RGBA")
 
 
+def style_gothic_skirt(im: Image.Image) -> Image.Image:
+    """Style black gothic skirt with crimson-silver belt accents."""
+    arr = np.array(im, dtype=np.float32)
+    r, g, b, a = arr[..., 0], arr[..., 1], arr[..., 2], arr[..., 3]
+    is_brown_belt = (r > b + 15) & (r > 60)
+    lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+    out_r = np.where(is_brown_belt, np.clip(lum * 220.0 + 30.0, 0, 255), np.clip(r * 0.65, 0, 255))
+    out_g = np.where(is_brown_belt, np.clip(lum * 18.0, 0, 255), np.clip(g * 0.55, 0, 255))
+    out_b = np.where(is_brown_belt, np.clip(lum * 36.0, 0, 255), np.clip(b * 0.62, 0, 255))
+    return Image.fromarray(
+        np.stack([out_r, out_g, out_b, a], axis=-1).astype(np.uint8), mode="RGBA"
+    )
+
+
 def lengthen_straight_hair(gltf: dict, bin_blob: bytearray) -> None:
     """Smoothly lengthen back/side straight hair down past shoulders while keeping bangs intact."""
     hair_mesh = gltf["meshes"][2]
@@ -224,11 +250,13 @@ def node_world_translation(gltf: dict, target_idx: int) -> np.ndarray:
 
 
 def graft_pendant_meshes(gltf: dict, bin_blob: bytearray, p_gltf: dict, p_bin: bytearray) -> None:
-    """Copy Blender-exported pendant/choker meshes onto Neck & UpperChest bones of may.vrm."""
+    """Copy Blender-sculpted choker, Om pendant, and earrings onto VRM skeleton."""
+    head_idx = next(i for i, n in enumerate(gltf["nodes"]) if n.get("name") == "J_Bip_C_Head")
     neck_idx = next(i for i, n in enumerate(gltf["nodes"]) if n.get("name") == "J_Bip_C_Neck")
     chest_idx = next(
         i for i, n in enumerate(gltf["nodes"]) if n.get("name") == "J_Bip_C_UpperChest"
     )
+    head_world = node_world_translation(gltf, head_idx)
     neck_world = node_world_translation(gltf, neck_idx)
     chest_world = node_world_translation(gltf, chest_idx)
 
@@ -298,9 +326,16 @@ def graft_pendant_meshes(gltf: dict, bin_blob: bytearray, p_gltf: dict, p_bin: b
         if "mesh" not in p_node:
             continue
         nm = p_node.get("name", "PendantPart")
-        is_choker = "choker" in nm.lower()
-        parent_idx = neck_idx if is_choker else chest_idx
-        parent_world = neck_world if is_choker else chest_world
+        low_nm = nm.lower()
+        if "earring" in low_nm:
+            parent_idx = head_idx
+            parent_world = head_world
+        elif "choker" in low_nm:
+            parent_idx = neck_idx
+            parent_world = neck_world
+        else:
+            parent_idx = chest_idx
+            parent_world = chest_world
 
         # Account for node translation on p_node (baked transforms default to zero)
         node_trans = np.array(p_node.get("translation", [0.0, 0.0, 0.0]), dtype=np.float32)
@@ -336,16 +371,18 @@ def main() -> None:
     gltf, bin_blob = unpack_glb(BASE_VRM)
     p_gltf, p_bin = unpack_glb(PENDANT_GLB)
 
-    # 1. Repaint character textures to obsidian & crimson May palette
+    # 1. Repaint character textures to black hair + red-and-black goth aesthetic
     for idx in (20, 24, 25, 26):
-        replace_image(gltf, bin_blob, idx, style_crimson_hair(read_image(gltf, bin_blob, idx)))
-    replace_image(gltf, bin_blob, 8, style_crimson_hair(read_image(gltf, bin_blob, 8)))
+        replace_image(gltf, bin_blob, idx, style_black_hair(read_image(gltf, bin_blob, idx)))
+    replace_image(gltf, bin_blob, 22, style_crimson_rim_matcap(read_image(gltf, bin_blob, 22)))
+    replace_image(gltf, bin_blob, 8, style_black_hair(read_image(gltf, bin_blob, 8)))
     replace_image(gltf, bin_blob, 9, style_crimson_iris(read_image(gltf, bin_blob, 9)))
     replace_image(gltf, bin_blob, 5, style_dark_liner(read_image(gltf, bin_blob, 5)))
     replace_image(gltf, bin_blob, 7, style_dark_liner(read_image(gltf, bin_blob, 7)))
     replace_image(gltf, bin_blob, 11, style_face_gothic(read_image(gltf, bin_blob, 11)))
     replace_image(gltf, bin_blob, 15, style_body_porcelain(read_image(gltf, bin_blob, 15)))
     replace_image(gltf, bin_blob, 17, style_gothic_top(read_image(gltf, bin_blob, 17)))
+    replace_image(gltf, bin_blob, 18, style_gothic_skirt(read_image(gltf, bin_blob, 18)))
     replace_image(gltf, bin_blob, 19, style_gothic_top(read_image(gltf, bin_blob, 19)))
 
     # 2. Lengthen back/side hair cleanly into long straight crimson locks

@@ -1,4 +1,4 @@
-"""Build a fitted 3D choker, necklace chain, and sculpted Hindu Om (ॐ) pendant in Blender 5.1.2."""
+"""Build a standalone 3D Hindu Om pendant, studded goth choker, and drop earrings in Blender."""
 
 from __future__ import annotations
 
@@ -58,7 +58,6 @@ def main() -> None:
     if body is None:
         raise RuntimeError("Could not find Body mesh")
 
-    # Measure actual neck & chest coordinates on Body mesh (filtering out wide cardigan sleeves)
     depsgraph = bpy.context.evaluated_depsgraph_get()
     eval_body = body.evaluated_get(depsgraph)
 
@@ -67,36 +66,39 @@ def main() -> None:
         return loc if ok else Vector((x_pos, 0.08, z_height))
 
     neck_front = ray_front(1.306, 0.0)
-    # Body.baked includes the back collar; neck skin front is +0.0225 (~44mm radius)
     neck_rx = 0.0470
     neck_ry = 0.0470
     neck_center_y = neck_front.y - 0.0435
-    print(f"Neck front={neck_front.y:.4f} center_y={neck_center_y:.4f} rx={neck_rx:.4f}")
 
     chest_sternum = ray_front(1.196, 0.0)
     collar_mid = ray_front(1.242, 0.0)
 
     mat_choker = make_material(
-        "MayChokerLeather", (0.014, 0.012, 0.016, 1.0), metallic=0.12, roughness=0.45
+        "MayChokerLeather", (0.012, 0.010, 0.014, 1.0), metallic=0.14, roughness=0.40
     )
     mat_silver = make_material(
-        "MaySilverMetal", (0.85, 0.82, 0.86, 1.0), metallic=0.96, roughness=0.16
-    )
-    mat_onyx = make_material(
-        "MayOnyxPlate", (0.018, 0.012, 0.016, 1.0), metallic=0.35, roughness=0.25
+        "MaySilverMetal", (0.86, 0.84, 0.88, 1.0), metallic=0.98, roughness=0.14
     )
     mat_om = make_material(
-        "MayOmGoldCrimson",
-        (0.95, 0.78, 0.42, 1.0),
-        metallic=0.95,
-        roughness=0.16,
-        emission=(1.0, 0.14, 0.28, 1.0),
+        "MayOmMetallic",
+        (0.88, 0.85, 0.90, 1.0),
+        metallic=0.98,
+        roughness=0.15,
+        emission=(0.95, 0.10, 0.24, 1.0),
+        emission_strength=0.28,
+    )
+    mat_crimson_gem = make_material(
+        "MayCrimsonGem",
+        (0.65, 0.03, 0.12, 1.0),
+        metallic=0.40,
+        roughness=0.12,
+        emission=(0.95, 0.06, 0.18, 1.0),
         emission_strength=0.45,
     )
 
     created_objs: list[bpy.types.Object] = []
 
-    # 1. Fitted Gothic Choker Band snugly around neck
+    # 1. Fitted Black Leather Choker with O-ring and metallic gothic studs
     bpy.ops.mesh.primitive_cylinder_add(
         vertices=64,
         radius=1.0,
@@ -116,11 +118,10 @@ def main() -> None:
     choker.data.materials.append(mat_choker)
     created_objs.append(choker)
 
-    # Small crimson-silver O-ring clasp on choker front
-    clasp_y = neck_center_y + neck_ry + 0.0035
+    clasp_y = neck_center_y + neck_ry + 0.0036
     bpy.ops.mesh.primitive_torus_add(
-        major_radius=0.0062,
-        minor_radius=0.0015,
+        major_radius=0.0065,
+        minor_radius=0.0016,
         major_segments=32,
         minor_segments=14,
         location=(0.0, clasp_y, 1.304),
@@ -132,16 +133,34 @@ def main() -> None:
     clasp.data.materials.append(mat_silver)
     created_objs.append(clasp)
 
-    # 2. Delicate curved necklace chain hugging collarbone down to Om medallion
+    # Metallic studs along front/sides of choker
+    for idx, deg in enumerate((-62, -38, -18, 18, 38, 62)):
+        rad = math.radians(deg)
+        sx = math.sin(rad) * (neck_rx + 0.0035)
+        sy = neck_center_y + math.cos(rad) * (neck_ry + 0.0035)
+        bpy.ops.mesh.primitive_cone_add(
+            vertices=12,
+            radius1=0.0026,
+            radius2=0.0005,
+            depth=0.0045,
+            location=(sx, sy, 1.306),
+            rotation=(math.radians(-90), 0.0, -rad),
+        )
+        stud = bpy.context.active_object
+        stud.name = f"May_ChokerStud_{idx}"
+        stud.data.materials.append(mat_silver)
+        created_objs.append(stud)
+
+    # 2. Delicate Silver Necklace Chain hugging collarbone down to standalone 3D Om pendant
     pendant_z = 1.196
-    pendant_y = chest_sternum.y + 0.0085
+    pendant_y = chest_sternum.y + 0.0095
     chain_pts = [
         Vector((-neck_rx * 0.86, neck_center_y + 0.005, 1.298)),
         Vector((-0.038, ray_front(1.268, -0.038).y + 0.0045, 1.268)),
         Vector((-0.022, collar_mid.y + 0.006, 1.236)),
-        Vector((-0.008, pendant_y + 0.002, pendant_z + 0.019)),
-        Vector((0.0, pendant_y + 0.001, pendant_z + 0.0165)),
-        Vector((0.008, pendant_y + 0.002, pendant_z + 0.019)),
+        Vector((-0.007, pendant_y + 0.002, pendant_z + 0.0175)),
+        Vector((0.0, pendant_y + 0.001, pendant_z + 0.0145)),
+        Vector((0.007, pendant_y + 0.002, pendant_z + 0.0175)),
         Vector((0.022, collar_mid.y + 0.006, 1.236)),
         Vector((0.038, ray_front(1.268, 0.038).y + 0.0045, 1.268)),
         Vector((neck_rx * 0.86, neck_center_y + 0.005, 1.298)),
@@ -164,41 +183,13 @@ def main() -> None:
     chain_obj.data.materials.append(mat_silver)
     created_objs.append(chain_obj)
 
-    # 3. 3D Hindu Om (ॐ) Medallion with Onyx Backing + Silver Bezel + Raised Om Relief
-    tilt_rad = math.radians(-78)
-    bpy.ops.mesh.primitive_cylinder_add(
-        vertices=48,
-        radius=0.0138,
-        depth=0.0016,
-        location=(0.0, pendant_y - 0.0005, pendant_z),
-        rotation=(tilt_rad, 0.0, 0.0),
-    )
-    disc = bpy.context.active_object
-    disc.name = "May_OmDisc"
-    shade_smooth(disc)
-    disc.data.materials.append(mat_onyx)
-    created_objs.append(disc)
-
+    # 3. Standalone 3D Sculpted Hindu Om (ॐ) Pendant — NO disc, NO circle frame
     bpy.ops.mesh.primitive_torus_add(
-        major_radius=0.0142,
-        minor_radius=0.0016,
-        major_segments=48,
-        minor_segments=14,
-        location=(0.0, pendant_y, pendant_z),
-        rotation=(tilt_rad, 0.0, 0.0),
-    )
-    bezel = bpy.context.active_object
-    bezel.name = "May_OmBezel"
-    shade_smooth(bezel)
-    bezel.data.materials.append(mat_silver)
-    created_objs.append(bezel)
-
-    bpy.ops.mesh.primitive_torus_add(
-        major_radius=0.0028,
-        minor_radius=0.0009,
+        major_radius=0.0024,
+        minor_radius=0.0008,
         major_segments=24,
         minor_segments=10,
-        location=(0.0, pendant_y + 0.0025, pendant_z + 0.0155),
+        location=(0.0, pendant_y + 0.002, pendant_z + 0.0155),
         rotation=(0.0, math.radians(90), 0.0),
     )
     bail = bpy.context.active_object
@@ -207,25 +198,59 @@ def main() -> None:
     bail.data.materials.append(mat_silver)
     created_objs.append(bail)
 
-    bpy.ops.object.text_add(location=(0.0, pendant_y + 0.0014, pendant_z - 0.0015))
+    bpy.ops.object.text_add(location=(0.0, pendant_y + 0.001, pendant_z - 0.0040))
     om_txt = bpy.context.active_object
     om_txt.name = "May_OmSymbol"
-    om_txt.data.body = "\u0950"
+    om_txt.data.body = "\u0950"  # Standalone 3D Hindu Om (ॐ)
     font_path = r"C:\Windows\Fonts\Nirmala.ttc"
     if pathlib.Path(font_path).is_file():
         om_txt.data.font = bpy.data.fonts.load(font_path)
     om_txt.data.align_x = "CENTER"
     om_txt.data.align_y = "CENTER"
-    om_txt.data.size = 0.022
-    om_txt.data.extrude = 0.0013
-    om_txt.data.bevel_depth = 0.00035
-    om_txt.data.bevel_resolution = 2
+    om_txt.data.size = 0.030
+    om_txt.data.extrude = 0.0022
+    om_txt.data.bevel_depth = 0.00055
+    om_txt.data.bevel_resolution = 3
     om_txt.rotation_euler = Euler((math.radians(78), 0.0, math.pi), "XYZ")
     bpy.ops.object.convert(target="MESH")
+    shade_smooth(om_txt)
     om_txt.data.materials.append(mat_om)
     created_objs.append(om_txt)
 
-    # Render close-up preview
+    # 4. Gothic Drop Earrings attached cleanly to left/right earlobes (J_Bip_C_Head)
+    for side, sx in (("L", -0.074), ("R", 0.074)):
+        ear_y = -0.006
+        ear_z = 1.371
+        # Small silver hoop
+        bpy.ops.mesh.primitive_torus_add(
+            major_radius=0.0042,
+            minor_radius=0.0009,
+            major_segments=24,
+            minor_segments=8,
+            location=(sx, ear_y, ear_z),
+            rotation=(0.0, math.radians(90), 0.0),
+        )
+        hoop = bpy.context.active_object
+        hoop.name = f"May_EarringHoop_{side}"
+        shade_smooth(hoop)
+        hoop.data.materials.append(mat_silver)
+        created_objs.append(hoop)
+
+        # Gothic pointed crimson crystal + silver tip drop
+        bpy.ops.mesh.primitive_cone_add(
+            vertices=6,
+            radius1=0.0034,
+            radius2=0.0002,
+            depth=0.022,
+            location=(sx, ear_y, ear_z - 0.015),
+            rotation=(math.radians(180), 0.0, 0.0),
+        )
+        drop = bpy.context.active_object
+        drop.name = f"May_EarringDrop_{side}"
+        drop.data.materials.append(mat_crimson_gem)
+        created_objs.append(drop)
+
+    # Close-up preview render
     bpy.ops.object.light_add(type="AREA", location=(0.25, 0.7, 1.45))
     key = bpy.context.active_object
     key.data.energy = 35
@@ -236,10 +261,10 @@ def main() -> None:
     rim.data.color = (1.0, 0.12, 0.25)
     rim.data.energy = 28
 
-    bpy.ops.object.camera_add(location=(0.0, 0.40, 1.265))
+    bpy.ops.object.camera_add(location=(0.0, 0.44, 1.275))
     cam = bpy.context.active_object
     cam.rotation_euler = Euler((math.radians(90), 0.0, math.pi), "XYZ")
-    cam.data.lens = 55
+    cam.data.lens = 52
     bpy.context.scene.camera = cam
     bpy.context.scene.render.engine = (
         "BLENDER_EEVEE"
@@ -252,7 +277,7 @@ def main() -> None:
     bpy.context.scene.render.filepath = str(PREVIEW_PNG)
     bpy.ops.render.render(write_still=True)
 
-    # Bake all transforms into mesh vertices so grafted nodes need zero local rotation
+    # Bake transforms directly into mesh vertices
     bpy.ops.object.select_all(action="DESELECT")
     for obj in created_objs:
         obj.select_set(True)
@@ -269,7 +294,7 @@ def main() -> None:
         export_format="GLB",
         export_apply=True,
     )
-    print("EXPORTED fitted pendant.glb cleanly.")
+    print("EXPORTED standalone 3D Om pendant + goth accessories cleanly.")
 
 
 if __name__ == "__main__":
