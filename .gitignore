@@ -1,0 +1,54 @@
+# Reference / local materials (never committed)
+reference/
+
+# Folder-local toolchains, virtualenvs, and caches
+.venv/
+.toolchain/
+.uv-cache/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Node / Tauri / Rust build artifacts
+node_modules/
+target/
+src-tauri/target/
+
+# Secrets & local configuration (never commit real keys or user config)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+config.local.toml
+
+# Downloaded AI models, audio, and runtime logs
+models/
+*.onnx
+*.onnx.data
+*.bin
+*.safetensors
+*.gguf
+*.wav
+*.mp3
+*.ogg
+runs/
+logs/
+.scratch/
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
