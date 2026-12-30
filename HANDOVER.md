@@ -27,4 +27,4 @@
 ## Next Step (Right After User Approves Voice)
 
 1. Lock the selected UK preset (speed + pitch + blend weights) into `src/may_ai/voice/`, then build the **US** and **Clean Indian English** starter pack presets in Settings.
-2. Set up the folder-local portable Rust/Tauri v2 toolchain inside `.toolchain/` (zero writes to `C:`), build the crimson-black HUD shell + 3D Blender May `.glb` viewer, and connect `"Hey May"` wake word + Freefall-grade offline/Gemini computer control.
+2. Set up the folder-local portable Rust/Tauri v2 toolchain inside `.toolchain/` (zero writes to `C:`), build the crimson-black HUD shell + 3D Blender May `.glb` viewer, and connect `"Hey May"` wake word + offline/Gemini desktop control.
