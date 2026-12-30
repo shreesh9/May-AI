@@ -1,29 +1,25 @@
 # May AI — Session Handover
 
 **Last Updated:** 2026-12-30  
-**Current Milestone:** Step 5 Complete — Fixed Live 3D Canvas, Responsive Bust/Hair Physics, Working HUD Tabs, Real Chatterbox Audio & Offline "Hey May" Wake Listener  
+**Current Milestone:** Step 5B Complete — 21st.dev Minimal Obsidian-Crimson HUD, Raised Bust & Neckline, Bra Strap Removed & Offline Whisper STT Fixed  
 **GitHub Repository:** `https://github.com/shreesh9/May-AI` (`main`)
 
 ---
 
-## What Was Fixed & Built in Step 5
+## What Was Completed in Step 5B
 
-1. **Fixed Missing 3D Avatar & Framing (`apps/desktop/src/components/MayAvatarStage.tsx`, `src/styles.css`):**
-   * Isolated `<div class="avatar-canvas-host" ref={mountRef} />` from React's conditional `{status && ...}` banner so React 19 reconciliation never detaches the Three.js WebGL `<canvas>` when loading finishes.
-   * Pulled camera back (`(0, 1.28, 1.88)` looking at `(0, 1.20, 0)`) with balanced studio lighting so May's full head/hair, Om (`ॐ`) pendant cleavage, off-shoulder crimson sweater, and mini-skirt frame cleanly inside the reticle.
-2. **Cleaned 3D Outfit Mesh & Physics (`scripts/build_may_vrm.py`, `apps/desktop/public/models/may.vrm`):**
-   * Removed original `J_Sec_L/R_HoodString` and `Hood` triangles from `Tops` (`Body.baked` prim 4) and masked covered lower-torso skin alpha cleanly underneath the sweater so physics bounces never poke skin through fabric.
-   * Tuned VRM `SpringBone` `Bust` (`stiffiness=0.32, dragForce=0.14`) and `Hair` (`stiffiness=0.56, dragForce=0.32`), plus added `PHYSICS BOUNCE` and click-to-poke recoil impulse in `MayAvatarStage.tsx`.
-3. **Real Local Voice, Wake Mic & Conversational Core (`src/may_ai/server.py`, `src/may_ai/brain.py`):**
-   * **FastAPI Runtime (`127.0.0.1:8765`):** Serves `/api/health`, `/api/speak`, `/api/chat`, `/api/mic`, `/api/poll`, and `/api/settings` (auto-launched headless by `apps/desktop/src-tauri/src/lib.rs`).
-   * **Live Chatterbox Voice + WebAudio Lip-Sync:** Real ONNX synthesis (`UK`, `US`, `Indian` starter pack accents) played through WebAudio `AnalyserNode`, driving mouth expressions and reticle glow from live audio RMS.
-   * **Offline `"Hey May"` Mic Wake Listener:** Uses `sounddevice` 16 kHz capture + VAD + offline `faster-whisper` (`tiny.en`, `int8`, cached in `models/stt/`) to hear `"Hey May ..."` and trigger a full voice turn.
-   * **Interactive HUD Drawers (`apps/desktop/src/App.tsx`):** Implemented live drawers for `CHAT`, `VOICE`, `SETTINGS`, and `RESEARCH`.
+1. **Minimal 21st.dev Obsidian + Crimson HUD (`apps/desktop/src/App.tsx`, `src/styles.css`, `src/components/HudReticle.tsx`):**
+   * Replaced bulky card clutter with a minimal top status indicator, 21st.dev frosted glass dock with `lucide-react` icons & corner reticle brackets, hairline crimson reticle with 4-point star flares, collapsible glass sheet (`Chat`, `Voice`, `Motion`, `Settings`), and centered floating command capsule with crimson star pins.
+2. **3D May Proportions & Outfit Refinements (`scripts/build_may_vrm.py`, `scripts/build_om_pendant.py`, `apps/desktop/public/models/may.vrm`):**
+   * Raised D-cup bust placement (`cy = 1.174`) and tasteful off-shoulder neckline dip (`y = 1.172`) with standalone 3D Hindu Om (`ॐ`) pendant positioned cleanly above the neckline.
+   * Removed left bra strap & bra cup peek completely — clean shoulders and sweater top only.
+3. **Offline `"Hey May"` STT Fix (`src/may_ai/server.py`, `models/stt/tiny.en/`):**
+   * Fixed Windows `hf-xet` CAS download failure by staging `faster-whisper` (`tiny.en`, `int8`) locally into `models/stt/tiny.en/` via `httpx` + `certifi` (`local_files_only=True`).
 
 ---
 
-## Next Step (Step 6 — After User Live Test & Feedback)
+## Next Step (Step 6 — After User Live Review)
 
 1. Tune wake-word responsiveness and optional speaker-enrollment Voice ID so May only wakes to the owner's voice.
-2. Connect full UI Automation + Vision screen-action loop (`background`, `drive`, `guide`, `Esc`-twice kill switch) for multi-step desktop control.
-3. Add persistent local memory (`SQLite`), custom morning/evening briefs, and optional headless Windows release packaging (`PyInstaller` / NSIS installer).
+2. Connect full UI Automation + Vision screen-action loop (`background`, `drive`, `guide`, `Esc`-twice kill switch).
+3. Add persistent local memory (`SQLite`) and custom morning/evening briefs.

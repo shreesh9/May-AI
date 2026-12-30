@@ -3,102 +3,109 @@ import React from "react";
 interface HudReticleProps {
   energy: number;
   speaking: boolean;
+  listening?: boolean;
 }
 
-export const HudReticle: React.FC<HudReticleProps> = ({ energy, speaking }) => {
-  const pulseScale = 1 + energy * (speaking ? 0.08 : 0.03);
-  const ticks = Array.from({ length: 48 }, (_, i) => i * 7.5);
+export const HudReticle: React.FC<HudReticleProps> = ({ energy, speaking, listening = false }) => {
+  const pulseScale = 1 + energy * (speaking ? 0.065 : listening ? 0.04 : 0.018);
+  const ticks = Array.from({ length: 36 }, (_, i) => i * 10);
 
   return (
     <div className="reticle-layer">
       <svg
         viewBox="0 0 500 500"
         className="reticle-svg"
-        style={{ transform: `scale(${pulseScale.toFixed(3)})`, transition: "transform 80ms ease-out" }}
+        style={{
+          transform: `scale(${pulseScale.toFixed(3)})`,
+          transition: "transform 90ms cubic-bezier(0.22, 1, 0.36, 1)",
+        }}
       >
         <defs>
-          <radialGradient id="crimsonCore" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#ff1e42" stopOpacity="0.30" />
-            <stop offset="60%" stopColor="#8f0b22" stopOpacity="0.10" />
+          <radialGradient id="crimsonAura" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#e11d48" stopOpacity={speaking ? "0.24" : "0.14"} />
+            <stop offset="52%" stopColor="#7f1d1d" stopOpacity="0.07" />
             <stop offset="100%" stopColor="#050507" stopOpacity="0" />
           </radialGradient>
         </defs>
 
-        <circle cx="250" cy="250" r="220" fill="url(#crimsonCore)" />
+        <circle cx="250" cy="250" r="228" fill="url(#crimsonAura)" />
 
-        {/* Crosshair axes */}
-        <line x1="18" y1="250" x2="88" y2="250" stroke="#ff1e42" strokeOpacity="0.55" strokeWidth="1.2" />
-        <line x1="412" y1="250" x2="482" y2="250" stroke="#ff1e42" strokeOpacity="0.55" strokeWidth="1.2" />
-        <line x1="250" y1="18" x2="250" y2="82" stroke="#ff1e42" strokeOpacity="0.55" strokeWidth="1.2" />
-        <line x1="250" y1="418" x2="250" y2="482" stroke="#ff1e42" strokeOpacity="0.55" strokeWidth="1.2" />
+        {/* Subtle hairline axial guides */}
+        <line x1="16" y1="250" x2="64" y2="250" stroke="#f43f5e" strokeOpacity="0.32" strokeWidth="0.8" />
+        <line x1="436" y1="250" x2="484" y2="250" stroke="#f43f5e" strokeOpacity="0.32" strokeWidth="0.8" />
+        <line x1="250" y1="16" x2="250" y2="64" stroke="#f43f5e" strokeOpacity="0.32" strokeWidth="0.8" />
+        <line x1="250" y1="436" x2="250" y2="484" stroke="#f43f5e" strokeOpacity="0.32" strokeWidth="0.8" />
 
-        {/* Outer dashed & segmented arcs */}
+        {/* Fine outer halo with 4-point signature star flares */}
         <g className="spin-slow">
           <circle
             cx="250"
             cy="250"
-            r="212"
+            r="204"
             fill="none"
-            stroke="#ff1e42"
-            strokeOpacity="0.32"
-            strokeWidth="1.5"
-            strokeDasharray="44 18 12 18"
+            stroke="#fb7185"
+            strokeOpacity="0.22"
+            strokeWidth="0.9"
           />
-          <path
-            d="M 80 128 A 208 208 0 0 1 190 52"
-            fill="none"
-            stroke="#ff2b4e"
-            strokeWidth="4"
-            strokeLinecap="round"
-          />
-          <path
-            d="M 310 448 A 208 208 0 0 1 420 372"
-            fill="none"
-            stroke="#ff2b4e"
-            strokeWidth="4"
-            strokeLinecap="round"
-          />
-        </g>
-
-        {/* Middle tick ring */}
-        <g className="spin-reverse">
           <circle
             cx="250"
             cy="250"
-            r="178"
+            r="196"
             fill="none"
-            stroke="#ff1e42"
-            strokeOpacity="0.5"
-            strokeWidth="1.2"
+            stroke="#e11d48"
+            strokeOpacity="0.28"
+            strokeWidth="0.7"
+            strokeDasharray="64 26 8 26"
           />
-          {ticks.map((deg) => (
-            <line
+          {[0, 90, 180, 270].map((deg) => (
+            <path
               key={deg}
-              x1="250"
-              y1={deg % 30 === 0 ? "62" : "68"}
-              x2="250"
-              y2="75"
-              stroke="#ff3052"
-              strokeOpacity={deg % 30 === 0 ? "0.95" : "0.45"}
-              strokeWidth={deg % 30 === 0 ? "2" : "1"}
+              d="M 250 38 L 253 46 L 261 49 L 253 52 L 250 60 L 247 52 L 239 49 L 247 46 Z"
+              fill="#ff2e55"
+              fillOpacity="0.82"
               transform={`rotate(${deg} 250 250)`}
             />
           ))}
         </g>
 
-        {/* Inner active ring */}
-        <g className="spin-fast">
+        {/* Precision inner tick ring */}
+        <g className="spin-reverse">
           <circle
             cx="250"
             cy="250"
-            r="142"
+            r="164"
             fill="none"
-            stroke="#ff1e42"
-            strokeOpacity={speaking ? "0.95" : "0.55"}
-            strokeWidth={speaking ? "2.4" : "1.4"}
-            strokeDasharray="90 28 24 22"
+            stroke="#f43f5e"
+            strokeOpacity="0.25"
+            strokeWidth="0.75"
           />
+          {ticks.map((deg) => (
+            <line
+              key={deg}
+              x1="250"
+              y1={deg % 30 === 0 ? "82" : "86"}
+              x2="250"
+              y2="90"
+              stroke="#fb7185"
+              strokeOpacity={deg % 30 === 0 ? "0.65" : "0.24"}
+              strokeWidth={deg % 30 === 0 ? "1.2" : "0.7"}
+              transform={`rotate(${deg} 250 250)`}
+            />
+          ))}
         </g>
+
+        {/* Reactive audio ring */}
+        <circle
+          cx="250"
+          cy="250"
+          r="134"
+          fill="none"
+          stroke="#ff2e55"
+          strokeOpacity={speaking ? "0.65" : listening ? "0.42" : "0.18"}
+          strokeWidth={speaking ? "1.4" : "0.8"}
+          strokeDasharray="110 38 18 38"
+          className="spin-fast"
+        />
       </svg>
     </div>
   );

@@ -102,9 +102,9 @@ def main() -> None:
     neck_ry = 0.0455
     neck_center_y = neck_front.y - 0.0432
 
-    # Rest 3D Om pendant right inside the D-cup cleavage above the scooped crimson sweater
-    pendant_z = 1.182
-    pendant_y = ray_front(1.182, 0.0).y + 0.012
+    # Rest 3D Om pendant cleanly inside the raised upper D-cup cleavage above sweater edge
+    pendant_z = 1.194
+    pendant_y = ray_front(1.194, 0.0).y + 0.014
 
     mat_ribbon = make_material(
         "MayBlackRibbon", (0.015, 0.012, 0.016, 1.0), metallic=0.06, roughness=0.38
@@ -175,9 +175,9 @@ def main() -> None:
     knot.data.materials.append(mat_silver)
     created_objs.append(knot)
 
-    # Slender black satin ribbon tails hugging sculpted bust & crimson sweater (+7mm)
-    tail_z_levels = (1.296, 1.262, 1.224, 1.186, 1.150, 1.118)
-    tail_x_spread = (0.008, 0.020, 0.029, 0.034, 0.033, 0.030)
+    # Satin ribbon tails drape cleanly over upper chest & crimson sweater (+7mm)
+    tail_z_levels = (1.296, 1.262, 1.224, 1.190, 1.158, 1.128)
+    tail_x_spread = (0.008, 0.020, 0.028, 0.033, 0.032, 0.030)
     for side_tag, sign in (("L", -1.0), ("R", 1.0)):
         pts = []
         for tz, tx in zip(tail_z_levels, tail_x_spread, strict=True):
@@ -239,72 +239,6 @@ def main() -> None:
     shade_smooth(om_txt)
     om_txt.data.materials.append(mat_om)
     created_objs.append(om_txt)
-
-    # 3. Black Lace Bra Strap on viewer's LEFT (+X) curving smoothly into lace cup
-    def ray_shoulder(x_pos: float, y_pos: float) -> Vector:
-        ok, loc, _, _ = eval_body.ray_cast(Vector((x_pos, y_pos, 1.285)), Vector((0.0, 0.0, -1.0)))
-        if ok and 1.20 < loc.z < 1.28:
-            return loc
-        return Vector((x_pos, y_pos, 1.252))
-
-    cb_back = ray_shoulder(0.082, -0.015)
-    cb_top = ray_shoulder(0.074, 0.018)
-    ch_upper = ray_front(1.226, 0.066)
-    ch_mid = ray_front(1.196, 0.063)
-    ch_cup = ray_front(1.173, 0.062)
-    strap = add_ribbon_curve(
-        "May_LaceStrap_L",
-        [
-            (0.082, -0.015, cb_back.z + 0.008),
-            (0.074, 0.018, cb_top.z + 0.009),
-            (0.066, ch_upper.y + 0.009, 1.226),
-            (0.063, ch_mid.y + 0.008, 1.196),
-            (0.062, ch_cup.y + 0.005, 1.173),
-        ],
-        width=0.0011,
-        extrude=0.0014,
-        mat=mat_ribbon,
-    )
-    created_objs.append(strap)
-
-    # Whisper-thin matte black scalloped lace bra cup peek nestled cleanly inside crimson neckline
-    mat_lace = make_material(
-        "MayBlackLace", (0.007, 0.005, 0.009, 1.0), metallic=0.0, roughness=0.86
-    )
-    rows, cols = 9, 9
-    cup_verts: list[tuple[float, float, float]] = []
-    cup_faces: list[tuple[int, int, int, int]] = []
-    for ri in range(rows):
-        v = ri / (rows - 1)  # 0 at neckline, 1 at top apex
-        z_cur = 1.142 + v * (1.175 - 1.142)
-        half_w = (1.0 - v * 0.90) * 0.022
-        for ci in range(cols):
-            u = (ci / (cols - 1)) * 2.0 - 1.0  # -1..+1
-            x_cur = 0.062 + u * half_w
-            surf = ray_front(z_cur, x_cur)
-            scallop = 0.0008 * math.sin(v * math.pi * 5.0) if abs(u) > 0.72 else 0.0
-            cup_verts.append((x_cur, surf.y + 0.0020 + scallop, z_cur))
-    for ri in range(rows - 1):
-        for ci in range(cols - 1):
-            a = ri * cols + ci
-            b = a + 1
-            c = a + cols + 1
-            d = a + cols
-            cup_faces.append((a, b, c, d))
-
-    cup_mesh = bpy.data.meshes.new("May_LaceCupMesh")
-    cup_mesh.from_pydata(cup_verts, [], cup_faces)
-    cup_mesh.update()
-    cup_obj = bpy.data.objects.new("May_LaceCupPeek_L", cup_mesh)
-    bpy.context.collection.objects.link(cup_obj)
-    shade_smooth(cup_obj)
-    cup_obj.data.materials.append(mat_lace)
-    solid_cup = cup_obj.modifiers.new("Solidify", "SOLIDIFY")
-    solid_cup.thickness = 0.0007
-    solid_cup.offset = 1.0
-    bpy.context.view_layer.objects.active = cup_obj
-    bpy.ops.object.modifier_apply(modifier=solid_cup.name)
-    created_objs.append(cup_obj)
 
     # Bake transforms directly into vertices
     bpy.ops.object.select_all(action="DESELECT")

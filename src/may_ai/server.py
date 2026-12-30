@@ -24,6 +24,7 @@ from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parents[2]
 os.environ.setdefault("HF_HOME", str(ROOT / "models" / "stt" / "hf_cache"))
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 os.environ.setdefault("SSL_CERT_FILE", certifi.where())
 os.environ.setdefault("REQUESTS_CA_BUNDLE", certifi.where())
 
@@ -41,6 +42,28 @@ _event_queue: deque[dict[str, Any]] = deque(maxlen=40)
 _events_lock = threading.Lock()
 
 
+def _ensure_tiny_en_files() -> Path:
+    import httpx
+
+    stt_dir = ROOT / "models" / "stt" / "tiny.en"
+    stt_dir.mkdir(parents=True, exist_ok=True)
+    files = (
+        "config.json",
+        "model.bin",
+        "tokenizer.json",
+        "vocabulary.txt",
+    )
+    missing = [f for f in files if not (stt_dir / f).is_file() or (stt_dir / f).stat().st_size < 10]
+    if missing:
+        base = "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/main"
+        with httpx.Client(follow_redirects=True, timeout=60.0) as client:
+            for name in missing:
+                resp = client.get(f"{base}/{name}")
+                resp.raise_for_status()
+                (stt_dir / name).write_bytes(resp.content)
+    return stt_dir
+
+
 def _get_stt():
     global _stt_model
     if _stt_model is not None:
@@ -49,13 +72,12 @@ def _get_stt():
         if _stt_model is None:
             from faster_whisper import WhisperModel
 
-            stt_dir = ROOT / "models" / "stt"
-            stt_dir.mkdir(parents=True, exist_ok=True)
+            stt_dir = _ensure_tiny_en_files()
             _stt_model = WhisperModel(
-                "tiny.en",
+                str(stt_dir),
                 device="cpu",
                 compute_type="int8",
-                download_root=str(stt_dir),
+                local_files_only=True,
             )
     return _stt_model
 

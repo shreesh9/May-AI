@@ -1,4 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AudioLines,
+  Command,
+  CornerDownLeft,
+  MessageSquare,
+  Mic,
+  MicOff,
+  Minimize2,
+  Maximize2,
+  Play,
+  Settings2,
+  Sparkles,
+  Square,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
 import { HudReticle } from "./components/HudReticle";
 import { MayAvatarStage, MayMood } from "./components/MayAvatarStage";
 
@@ -6,6 +23,7 @@ const API_BASE = "http://127.0.0.1:8765";
 
 type Accent = "uk" | "us" | "indian";
 type ExecMode = "dry-run" | "background" | "drive" | "guide";
+type DrawerTab = "NONE" | "CHAT" | "VOICE" | "MOOD" | "SETTINGS";
 
 interface ChatMessage {
   role: "user" | "may";
@@ -35,20 +53,23 @@ const MOODS: { id: MayMood; label: string }[] = [
   { id: "surprised", label: "Alert" },
 ];
 
-const ACCENTS: { id: Accent; label: string; sample: string }[] = [
+const ACCENTS: { id: Accent; short: string; label: string; sample: string }[] = [
   {
     id: "uk",
+    short: "UK",
     label: "UK (Default)",
     sample: "You again? [chuckle] Alright, tell me what you've broken this time.",
   },
   {
     id: "us",
-    label: "US",
+    short: "US",
+    label: "United States",
     sample: "Hey. I'm awake, focused, and listening. Let's get this done.",
   },
   {
     id: "indian",
-    label: "Indian",
+    short: "IN",
+    label: "Clean Indian",
     sample: "Right on schedule. Tell me what you want on your screen next.",
   },
 ];
@@ -67,9 +88,8 @@ export const App: React.FC = () => {
   const [docked, setDocked] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [muted, setMuted] = useState(false);
-  const [energy, setEnergy] = useState(0.06);
-  const [micDb, setMicDb] = useState(-56.0);
-  const [activeTab, setActiveTab] = useState("HUD");
+  const [energy, setEnergy] = useState(0.04);
+  const [drawer, setDrawer] = useState<DrawerTab>("NONE");
   const [vrmVersion, setVrmVersion] = useState(0);
   const [impulseTick, setImpulseTick] = useState(0);
 
@@ -83,16 +103,13 @@ export const App: React.FC = () => {
 
   const [micEnabled, setMicEnabled] = useState(false);
   const [lastHeard, setLastHeard] = useState("");
-  const [caption, setCaption] = useState(
-    'Say "Hey May" or enable Mic in VOICE / CHAT — click May to test physics.'
-  );
-
-  const [chatInput, setChatInput] = useState("");
+  const [whisper, setWhisper] = useState("");
+  const [commandInput, setCommandInput] = useState("");
   const [busyVoice, setBusyVoice] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: "may",
-      text: "Standing by. Turn on Wake Mic or say something in Chat to talk with me.",
+      text: "Standing by. Click Mic or type below to talk.",
       ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     },
   ]);
@@ -106,6 +123,14 @@ export const App: React.FC = () => {
       .hot;
     if (!hot) return;
     hot.on("may:vrm-updated", () => setVrmVersion((v) => v + 1));
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDrawer("NONE");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   const stopAudio = useCallback(() => {
@@ -122,13 +147,13 @@ export const App: React.FC = () => {
       meterRafRef.current = 0;
     }
     setSpeaking(false);
-    setEnergy(0.05);
+    setEnergy(0.04);
   }, []);
 
   const playAudioBase64 = useCallback(
     async (b64: string, spokenText?: string, targetMood?: MayMood) => {
       if (targetMood) setMood(targetMood);
-      if (spokenText) setCaption(spokenText.replace(/\[[^\]]+\]/g, "").trim());
+      if (spokenText) setWhisper(spokenText.replace(/\[[^\]]+\]/g, "").trim());
       setImpulseTick((t) => t + 1);
 
       if (muted || !b64) {
@@ -143,9 +168,7 @@ export const App: React.FC = () => {
           (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         const ctx = audioCtxRef.current ?? new AudioCtx();
         audioCtxRef.current = ctx;
-        if (ctx.state === "suspended") {
-          await ctx.resume();
-        }
+        if (ctx.state === "suspended") await ctx.resume();
 
         const buf = await ctx.decodeAudioData(decodeBase64Bytes(b64));
         const src = ctx.createBufferSource();
@@ -168,22 +191,18 @@ export const App: React.FC = () => {
             sum += v * v;
           }
           const rms = Math.sqrt(sum / data.length);
-          const lvl = Math.min(1, rms * 3.8);
-          setEnergy(lvl);
-          setMicDb(Number((-58 + lvl * 52).toFixed(1)));
+          setEnergy(Math.min(1, rms * 3.8));
           meterRafRef.current = requestAnimationFrame(tick);
         };
 
         src.onended = () => {
-          if (activeSourceRef.current === src) {
-            activeSourceRef.current = null;
-          }
+          if (activeSourceRef.current === src) activeSourceRef.current = null;
           if (meterRafRef.current) {
             cancelAnimationFrame(meterRafRef.current);
             meterRafRef.current = 0;
           }
           setSpeaking(false);
-          setEnergy(0.05);
+          setEnergy(0.04);
         };
 
         src.start(0);
@@ -196,7 +215,6 @@ export const App: React.FC = () => {
     [muted, stopAudio]
   );
 
-  // Sync backend health & settings
   const refreshHealth = useCallback(async () => {
     try {
       const resp = await fetch(`${API_BASE}/api/health`);
@@ -219,7 +237,6 @@ export const App: React.FC = () => {
     return () => window.clearInterval(id);
   }, [refreshHealth]);
 
-  // Poll live mic level + wake word voice_turn events from local Python backend
   useEffect(() => {
     if (!backendOnline) return;
     const id = window.setInterval(async () => {
@@ -229,7 +246,6 @@ export const App: React.FC = () => {
         const p = (await resp.json()) as {
           mic_enabled: boolean;
           mic_active: boolean;
-          mic_db: number;
           mic_level: number;
           last_transcript: string;
           mic_error: string;
@@ -243,8 +259,7 @@ export const App: React.FC = () => {
         };
         setMicEnabled(p.mic_enabled);
         if (!speaking && p.mic_active) {
-          setMicDb(p.mic_db);
-          setEnergy(Math.max(0.04, p.mic_level));
+          setEnergy(Math.max(0.03, p.mic_level));
         }
         if (p.last_transcript) setLastHeard(p.last_transcript);
         if (p.mic_error) setSettingsMsg(p.mic_error);
@@ -260,7 +275,7 @@ export const App: React.FC = () => {
           }
         }
       } catch {
-        // transient poll miss ignored
+        // ignore transient poll miss
       }
     }, 240);
     return () => window.clearInterval(id);
@@ -269,11 +284,10 @@ export const App: React.FC = () => {
   const speakLine = useCallback(
     async (text: string, targetAccent: Accent = accent, targetMood: MayMood = "playful") => {
       if (!backendOnline) {
-        setCaption("Audio engine offline — start `may_ai.server` on 127.0.0.1:8765.");
+        setWhisper("Core audio engine offline — waiting for 127.0.0.1:8765.");
         return;
       }
       setBusyVoice(true);
-      setCaption("Synthesizing voice...");
       try {
         const resp = await fetch(`${API_BASE}/api/speak`, {
           method: "POST",
@@ -284,7 +298,7 @@ export const App: React.FC = () => {
         const data = (await resp.json()) as { audio_base64: string };
         await playAudioBase64(data.audio_base64, text, targetMood);
       } catch (err) {
-        setCaption(`Voice error: ${String(err)}`);
+        setWhisper(`Voice error: ${String(err)}`);
       } finally {
         setBusyVoice(false);
       }
@@ -298,7 +312,7 @@ export const App: React.FC = () => {
       if (!clean) return;
       const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       setMessages((prev) => [...prev, { role: "user", text: clean, ts: nowStr }]);
-      setChatInput("");
+      setCommandInput("");
       setBusyVoice(true);
       try {
         const resp = await fetch(`${API_BASE}/api/chat`, {
@@ -316,10 +330,9 @@ export const App: React.FC = () => {
         setMessages((prev) => [...prev, { role: "may", text: displayReply, ts: nowStr }]);
         await playAudioBase64(data.audio_base64, data.reply, data.mood);
       } catch (err) {
-        setMessages((prev) => [
-          ...prev,
-          { role: "may", text: `Backend unreachable (${String(err)}).`, ts: nowStr },
-        ]);
+        const msg = `Core offline (${String(err)}).`;
+        setWhisper(msg);
+        setMessages((prev) => [...prev, { role: "may", text: msg, ts: nowStr }]);
       } finally {
         setBusyVoice(false);
       }
@@ -329,7 +342,7 @@ export const App: React.FC = () => {
 
   const toggleMic = useCallback(async () => {
     if (!backendOnline) {
-      setCaption("Start local May server first to enable Wake Mic.");
+      setWhisper("Core backend offline — start may_ai.server to arm Wake Mic.");
       return;
     }
     const next = !micEnabled;
@@ -343,11 +356,7 @@ export const App: React.FC = () => {
         const d = (await resp.json()) as { mic_enabled: boolean; mic_error: string };
         setMicEnabled(d.mic_enabled);
         if (d.mic_error) setSettingsMsg(d.mic_error);
-        setCaption(
-          d.mic_enabled
-            ? 'Mic armed — say "Hey May" followed by anything.'
-            : "Mic paused."
-        );
+        setWhisper(d.mic_enabled ? 'Listening for "Hey May"...' : "Mic paused.");
       }
     } catch (err) {
       setSettingsMsg(String(err));
@@ -370,7 +379,7 @@ export const App: React.FC = () => {
         });
         if (resp.ok) {
           setGeminiKeyInput("");
-          setSettingsMsg("Saved settings locally.");
+          setSettingsMsg("Saved to local .env");
           await refreshHealth();
         }
       } catch (err) {
@@ -380,232 +389,93 @@ export const App: React.FC = () => {
     [accent, backendOnline, execMode, geminiKeyInput, ollamaUrl, refreshHealth]
   );
 
-  const isAttentive = speaking || mood === "focused" || mood === "playful" || mood === "surprised";
-  const bars = Array.from({ length: 14 }, (_, i) => {
-    const wave = Math.sin(i * 0.65 + energy * 12) * 0.35 + 0.65;
-    return Math.max(3, Math.round(energy * 20 * wave));
-  });
+  const toggleDrawer = (tab: DrawerTab) => setDrawer((cur) => (cur === tab ? "NONE" : tab));
 
+  const isAttentive = speaking || mood === "focused" || mood === "playful" || mood === "surprised";
+  const accentShort = ACCENTS.find((a) => a.id === accent)?.short ?? "UK";
   const sampleLine = ACCENTS.find((a) => a.id === accent)?.sample ?? ACCENTS[0].sample;
 
   return (
     <div className="hud-shell">
-      <div className="hud-grid" />
+      <div className="hud-ambient" />
 
-      <div className="top-bar">
-        <div className="brand-pill">
-          <span className="brand-dot" />
-          <span>
-            {isAttentive ? "MAY AI // ATTENTIVE" : "MAY AI // STANDBY (BORED)"} ·{" "}
-            {backendOnline ? "CORE ONLINE" : "CORE OFFLINE"}
+      {/* Minimal Top Bar */}
+      <header className="top-bar">
+        <div className="status-inline">
+          <span className={`status-dot ${speaking ? "hot" : micEnabled ? "live" : ""}`} />
+          <span className="brand-title">MAY</span>
+          <span className="brand-sub">
+            {speaking ? "SPEAKING" : isAttentive ? "ATTENTIVE" : micEnabled ? "LISTENING" : "IDLE"}
           </span>
         </div>
 
-        <div className="pill-group">
+        {/* 21st.dev Minimal Frosted Dock */}
+        <nav className="glass-dock">
+          <span className="bracket tl" />
+          <span className="bracket tr" />
+          <span className="bracket bl" />
+          <span className="bracket br" />
+
           <button
-            className={`hud-pill ${micEnabled ? "active" : ""}`}
+            className={`dock-btn ${micEnabled ? "active" : ""}`}
             onClick={() => void toggleMic()}
+            title='Toggle "Hey May" Wake Mic'
           >
-            {micEnabled ? "MIC: HEY MAY ON" : "MIC: OFF"}
+            {micEnabled ? <Mic size={15} /> : <MicOff size={15} />}
+            <span>{micEnabled ? "Listening" : "Mic"}</span>
           </button>
-          {["HUD", "CHAT", "VOICE", "SETTINGS", "RESEARCH"].map((tab) => (
-            <button
-              key={tab}
-              className={`hud-pill ${activeTab === tab ? "active" : ""}`}
-              onClick={() => setActiveTab((cur) => (cur === tab && tab !== "HUD" ? "HUD" : tab))}
-            >
-              {tab}
-            </button>
-          ))}
+
           <button
-            className={`hud-pill ${docked ? "active" : ""}`}
+            className={`dock-btn ${drawer === "VOICE" ? "active" : ""}`}
+            onClick={() => toggleDrawer("VOICE")}
+            title="Voice Accents & Mic"
+          >
+            <AudioLines size={15} />
+            <span>Voice</span>
+          </button>
+
+          <button
+            className={`dock-btn ${drawer === "CHAT" ? "active" : ""}`}
+            onClick={() => toggleDrawer("CHAT")}
+            title="Conversation & Commands"
+          >
+            <MessageSquare size={15} />
+            <span>Chat</span>
+          </button>
+
+          <button
+            className={`dock-btn ${drawer === "MOOD" ? "active" : ""}`}
+            onClick={() => toggleDrawer("MOOD")}
+            title="Expressions & Physics"
+          >
+            <Sparkles size={15} />
+            <span>Motion</span>
+          </button>
+
+          <button
+            className={`dock-btn ${drawer === "SETTINGS" ? "active" : ""}`}
+            onClick={() => toggleDrawer("SETTINGS")}
+            title="API Keys & Safety Settings"
+          >
+            <Settings2 size={15} />
+            <span>Settings</span>
+          </button>
+
+          <div className="dock-divider" />
+
+          <button
+            className={`dock-btn icon-only ${docked ? "active" : ""}`}
             onClick={() => setDocked((v) => !v)}
+            title={docked ? "Center Stage" : "Dock Corner"}
           >
-            {docked ? "CENTER HUD" : "DOCK CORNER"}
+            {docked ? <Maximize2 size={15} /> : <Minimize2 size={15} />}
           </button>
-        </div>
-      </div>
+        </nav>
+      </header>
 
-      <div className="mood-panel">
-        <div className="mood-title">EXPRESSION &amp; PHYSICS</div>
-        <div className="mood-grid">
-          {MOODS.map((m) => (
-            <button
-              key={m.id}
-              className={`hud-pill ${mood === m.id ? "active" : ""}`}
-              onClick={() => {
-                setMood(m.id);
-                setImpulseTick((t) => t + 1);
-              }}
-            >
-              {m.label}
-            </button>
-          ))}
-          <button
-            className={`hud-pill ${speaking || busyVoice ? "active" : ""}`}
-            onClick={() => {
-              if (speaking) {
-                stopAudio();
-              } else {
-                void speakLine(sampleLine, accent, "sarcastic");
-              }
-            }}
-          >
-            {busyVoice ? "THINKING..." : speaking ? "STOP VOICE" : "TEST VOICE"}
-          </button>
-        </div>
-        <button
-          className="hud-pill full-btn"
-          onClick={() => setImpulseTick((t) => t + 1)}
-        >
-          PHYSICS BOUNCE
-        </button>
-      </div>
-
-      {activeTab !== "HUD" && (
-        <div className="side-drawer">
-          <div className="drawer-header">
-            <span>{activeTab}</span>
-            <button className="hud-pill" onClick={() => setActiveTab("HUD")}>
-              CLOSE
-            </button>
-          </div>
-
-          {activeTab === "CHAT" && (
-            <div className="drawer-body chat-body">
-              <div className="chat-log">
-                {messages.map((m, i) => (
-                  <div key={i} className={`chat-msg ${m.role}`}>
-                    <div className="chat-meta">
-                      {m.role === "may" ? "MAY" : "YOU"} · {m.ts}
-                    </div>
-                    <div>{m.text}</div>
-                  </div>
-                ))}
-              </div>
-              <form
-                className="chat-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void sendChat(chatInput);
-                }}
-              >
-                <input
-                  className="hud-input"
-                  value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
-                  placeholder="Talk to May (e.g. Open Notepad, What time is it?)"
-                />
-                <button className="hud-pill active" type="submit" disabled={busyVoice}>
-                  SEND
-                </button>
-              </form>
-            </div>
-          )}
-
-          {activeTab === "VOICE" && (
-            <div className="drawer-body">
-              <div className="drawer-label">STARTER ACCENT PACK</div>
-              <div className="stack-col">
-                {ACCENTS.map((a) => (
-                  <button
-                    key={a.id}
-                    className={`hud-pill ${accent === a.id ? "active" : ""}`}
-                    onClick={() => {
-                      setAccent(a.id);
-                      void saveSettings({ accent: a.id });
-                      void speakLine(a.sample, a.id, "playful");
-                    }}
-                  >
-                    {a.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="drawer-label">WAKE WORD &amp; MICROPHONE</div>
-              <button
-                className={`hud-pill ${micEnabled ? "active" : ""}`}
-                onClick={() => void toggleMic()}
-              >
-                {micEnabled ? 'LISTENING FOR "HEY MAY"...' : 'ENABLE "HEY MAY" MIC'}
-              </button>
-              <div className="info-box">
-                <div>TTS Model: {health?.tts_ready ? "Chatterbox ONNX Ready" : "Missing ONNX files"}</div>
-                <div>Whisper STT: {health?.stt_loaded ? "Loaded (tiny.en)" : "Loads when Mic enabled"}</div>
-                <div>Last Heard: {lastHeard || "—"}</div>
-              </div>
-            </div>
-          )}
-
-          {activeTab === "SETTINGS" && (
-            <div className="drawer-body">
-              <div className="drawer-label">AUTOMATION SAFETY MODE</div>
-              <div className="mood-grid">
-                {(["dry-run", "background", "drive", "guide"] as ExecMode[]).map((mode) => (
-                  <button
-                    key={mode}
-                    className={`hud-pill ${execMode === mode ? "active" : ""}`}
-                    onClick={() => {
-                      setExecMode(mode);
-                      void saveSettings({ mode });
-                    }}
-                  >
-                    {mode}
-                  </button>
-                ))}
-              </div>
-
-              <div className="drawer-label">GEMINI API KEY (SAVED LOCALLY ONLY)</div>
-              <input
-                className="hud-input"
-                type="password"
-                value={geminiKeyInput}
-                onChange={(e) => setGeminiKeyInput(e.target.value)}
-                placeholder={health?.keys?.GEMINI_API_KEY ? "Configured (enter new key to replace)" : "Paste AIza... key"}
-              />
-
-              <div className="drawer-label">LOCAL OLLAMA URL</div>
-              <input
-                className="hud-input"
-                value={ollamaUrl}
-                onChange={(e) => setOllamaUrl(e.target.value)}
-              />
-
-              <button className="hud-pill active" onClick={() => void saveSettings()}>
-                SAVE SETTINGS
-              </button>
-              {settingsMsg && <div className="info-box">{settingsMsg}</div>}
-            </div>
-          )}
-
-          {activeTab === "RESEARCH" && (
-            <div className="drawer-body">
-              <div className="drawer-label">QUICK COMMANDS</div>
-              <div className="stack-col">
-                {["What time is it?", "Open Notepad", "Open File Explorer", "How are you?"].map(
-                  (cmd) => (
-                    <button
-                      key={cmd}
-                      className="hud-pill"
-                      onClick={() => void sendChat(cmd)}
-                    >
-                      {cmd}
-                    </button>
-                  )
-                )}
-              </div>
-              <div className="info-box">
-                <div>Core API: {backendOnline ? "http://127.0.0.1:8765" : "Offline"}</div>
-                <div>Gemini Key: {health?.keys?.GEMINI_API_KEY ? "Set" : "Not Set"}</div>
-                <div>Execution Mode: {execMode}</div>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
+      {/* Full Stage Avatar + Reticle */}
       <div className={`stage-container ${docked ? "docked" : ""}`}>
-        <HudReticle energy={energy} speaking={speaking} />
+        <HudReticle energy={energy} speaking={speaking} listening={micEnabled} />
         <MayAvatarStage
           mood={mood}
           speaking={speaking}
@@ -616,27 +486,238 @@ export const App: React.FC = () => {
         />
       </div>
 
-      <div className="bottom-bar">
-        <div className="telemetry-left">
-          <span>LVL {micDb.toFixed(1)} dB</span>
-          <div className="vu-bars">
-            {bars.map((h, i) => (
-              <div key={i} className="vu-bar" style={{ height: `${h}px` }} />
-            ))}
+      {/* Collapsible Minimal Glass Drawer (only visible when requested) */}
+      {drawer !== "NONE" && (
+        <aside className="glass-sheet">
+          <span className="bracket tl" />
+          <span className="bracket tr" />
+          <span className="bracket bl" />
+          <span className="bracket br" />
+
+          <div className="sheet-head">
+            <span>{drawer}</span>
+            <button className="ghost-icon" onClick={() => setDrawer("NONE")} title="Close (Esc)">
+              <X size={15} />
+            </button>
           </div>
+
+          {drawer === "CHAT" && (
+            <div className="sheet-body chat-body">
+              <div className="chat-log">
+                {messages.map((m, i) => (
+                  <div key={i} className={`msg-row ${m.role}`}>
+                    <span className="msg-tag">
+                      {m.role === "may" ? "MAY" : "YOU"} · {m.ts}
+                    </span>
+                    <div className="msg-bubble">{m.text}</div>
+                  </div>
+                ))}
+              </div>
+              <div className="quick-chips">
+                {["What time is it?", "Open Notepad", "How are you?"].map((q) => (
+                  <button key={q} className="chip-btn" onClick={() => void sendChat(q)}>
+                    {q}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {drawer === "VOICE" && (
+            <div className="sheet-body">
+              <div className="field-label">VOICE STARTER PACK</div>
+              <div className="accent-list">
+                {ACCENTS.map((a) => (
+                  <button
+                    key={a.id}
+                    className={`list-row ${accent === a.id ? "active" : ""}`}
+                    onClick={() => {
+                      setAccent(a.id);
+                      void saveSettings({ accent: a.id });
+                      void speakLine(a.sample, a.id, "playful");
+                    }}
+                  >
+                    <span>{a.label}</span>
+                    <span className="badge">{a.short}</span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="field-label">WAKE WORD &amp; MIC</div>
+              <button
+                className={`list-row ${micEnabled ? "active" : ""}`}
+                onClick={() => void toggleMic()}
+              >
+                <span>{micEnabled ? 'Listening for "Hey May"' : 'Arm "Hey May" Wake Mic'}</span>
+                {micEnabled ? <Mic size={14} /> : <MicOff size={14} />}
+              </button>
+
+              <div className="meta-card">
+                <div>TTS · {health?.tts_ready ? "Chatterbox ONNX Ready" : "Not Downloaded"}</div>
+                <div>STT · {health?.stt_loaded ? "Whisper tiny.en Active" : "Loads on Mic Arm"}</div>
+                <div>Heard · {lastHeard || "—"}</div>
+              </div>
+            </div>
+          )}
+
+          {drawer === "MOOD" && (
+            <div className="sheet-body">
+              <div className="field-label">EXPRESSION STATE</div>
+              <div className="chip-grid">
+                {MOODS.map((m) => (
+                  <button
+                    key={m.id}
+                    className={`chip-btn ${mood === m.id ? "active" : ""}`}
+                    onClick={() => {
+                      setMood(m.id);
+                      setImpulseTick((t) => t + 1);
+                    }}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="field-label">LIVE MOTION &amp; AUDIO</div>
+              <button
+                className="list-row active"
+                onClick={() => setImpulseTick((t) => t + 1)}
+              >
+                <span>Trigger Bust &amp; Hair Bounce</span>
+                <Sparkles size={14} />
+              </button>
+              <button
+                className="list-row"
+                onClick={() => (speaking ? stopAudio() : void speakLine(sampleLine, accent, "sarcastic"))}
+              >
+                <span>{speaking ? "Stop Speaking" : "Speak Sample Line"}</span>
+                {speaking ? <Square size={13} /> : <Play size={13} />}
+              </button>
+            </div>
+          )}
+
+          {drawer === "SETTINGS" && (
+            <div className="sheet-body">
+              <div className="field-label">EXECUTION SAFETY</div>
+              <div className="chip-grid">
+                {(["dry-run", "background", "drive", "guide"] as ExecMode[]).map((mode) => (
+                  <button
+                    key={mode}
+                    className={`chip-btn ${execMode === mode ? "active" : ""}`}
+                    onClick={() => {
+                      setExecMode(mode);
+                      void saveSettings({ mode });
+                    }}
+                  >
+                    {mode}
+                  </button>
+                ))}
+              </div>
+
+              <div className="field-label">GEMINI API KEY (LOCAL .ENV ONLY)</div>
+              <input
+                className="glass-input"
+                type="password"
+                value={geminiKeyInput}
+                onChange={(e) => setGeminiKeyInput(e.target.value)}
+                placeholder={health?.keys?.GEMINI_API_KEY ? "Configured (replace key...)" : "Paste AIza... key"}
+              />
+
+              <div className="field-label">OLLAMA ENDPOINT</div>
+              <input
+                className="glass-input"
+                value={ollamaUrl}
+                onChange={(e) => setOllamaUrl(e.target.value)}
+              />
+
+              <button className="list-row active" onClick={() => void saveSettings()}>
+                <span>Save Configuration</span>
+                <CornerDownLeft size={14} />
+              </button>
+
+              <div className="meta-card">
+                <div>Core · {backendOnline ? "Online (127.0.0.1:8765)" : "Offline"}</div>
+                <div>Gemini · {health?.keys?.GEMINI_API_KEY ? "Configured" : "Not Set"}</div>
+                {settingsMsg && <div className="msg-accent">{settingsMsg}</div>}
+              </div>
+            </div>
+          )}
+        </aside>
+      )}
+
+      {/* Minimal Centered Floating Command Capsule (21st.dev + Rose/Crimson Star Bar) */}
+      <footer className="bottom-wrap">
+        {whisper && <div className="whisper-line">{whisper}</div>}
+
+        <form
+          className="command-capsule"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void sendChat(commandInput);
+          }}
+        >
+          <span className="star-pin top" />
+          <span className="star-pin bottom" />
+
           <button
-            className={`hud-pill ${muted ? "active" : ""}`}
+            type="button"
+            className={`capsule-orb ${speaking || micEnabled ? "active" : ""}`}
+            style={{ transform: `scale(${(1 + energy * 0.28).toFixed(3)})` }}
+            onClick={() => void toggleMic()}
+            title='Toggle "Hey May" Mic'
+          >
+            <Command size={14} />
+          </button>
+
+          <input
+            className="capsule-input"
+            value={commandInput}
+            onChange={(e) => setCommandInput(e.target.value)}
+            placeholder={
+              micEnabled
+                ? 'Listening for "Hey May"... or type a command'
+                : 'Type to May or say "Hey May" after enabling Mic...'
+            }
+          />
+
+          <button
+            type="button"
+            className="capsule-badge"
+            onClick={() => toggleDrawer("VOICE")}
+            title="Switch Voice Accent"
+          >
+            {accentShort}
+          </button>
+
+          <button
+            type="button"
+            className="ghost-icon"
+            onClick={() => (speaking ? stopAudio() : void speakLine(sampleLine, accent, "playful"))}
+            disabled={busyVoice}
+            title={speaking ? "Stop voice" : "Play voice sample"}
+          >
+            {speaking ? <Square size={14} /> : <Play size={14} />}
+          </button>
+
+          <button
+            type="button"
+            className={`ghost-icon ${muted ? "muted" : ""}`}
             onClick={() => {
               if (!muted) stopAudio();
               setMuted((v) => !v);
             }}
+            title={muted ? "Unmute audio" : "Mute audio"}
           >
-            {muted ? "UNMUTE" : "MUTE"}
+            {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
           </button>
-        </div>
-        <div className="speech-caption">{caption}</div>
-      </div>
+
+          <button type="submit" className="capsule-send" disabled={busyVoice || !commandInput.trim()}>
+            <CornerDownLeft size={14} />
+          </button>
+        </form>
+      </footer>
     </div>
   );
 };
+
 export default App;

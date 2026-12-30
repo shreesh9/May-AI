@@ -183,15 +183,15 @@ def style_body_cleavage_skin(
         u3, v3 = tu[idx]
         px = int(np.clip(u3, 0.0, 1.0) * (w - 1))
         py = int(np.clip(v3, 0.0, 1.0) * (h - 1))
-        # Deep D-cup cleavage hollow line + upper rounded inner bust curve
-        cleav_w = np.exp(-((x3 / 0.014) ** 2)) * np.exp(-(((y3 - 1.158) / 0.040) ** 2))
-        clav_w = np.exp(-(((y3 - 1.240) / 0.009) ** 2)) * (
+        # Rich D-cup cleavage hollow line + upper rounded inner bust curve (lifted to y=1.172)
+        cleav_w = np.exp(-((x3 / 0.013) ** 2)) * np.exp(-(((y3 - 1.178) / 0.036) ** 2))
+        clav_w = np.exp(-(((y3 - 1.244) / 0.009) ** 2)) * (
             np.clip(1.0 - np.abs(np.abs(x3) - 0.052) / 0.045, 0.0, 1.0)
         )
         bust_w = 0.0
         for sgn in (-1.0, 1.0):
-            dx = (x3 - sgn * 0.042) / 0.036
-            dy = (y3 - 1.136) / 0.024
+            dx = (x3 - sgn * 0.044) / 0.036
+            dy = (y3 - 1.158) / 0.024
             bust_w = max(bust_w, float(np.exp(-(dx * dx + dy * dy))))
         alpha = int(np.clip(cleav_w * 230.0 + clav_w * 52.0 + bust_w * 85.0, 0, 235))
         if alpha > 8:
@@ -247,23 +247,19 @@ def style_smooth_normal_map(im: Image.Image) -> Image.Image:
 
 
 def _scoop_neck_y(x: np.ndarray, z: np.ndarray) -> np.ndarray:
-    """Compute exact 3D off-shoulder sweater neckline Y(x, z) matching May reference image."""
+    """Compute balanced off-shoulder neckline Y(x, z): classy cleavage without hanging too low."""
     ax = np.abs(x)
-    # Smooth off-shoulder scoop dipping to y=1.132 at center cleavage;
-    # gentle curve rounds smoothly into opaque sleeves by |x|=0.152 with no sharp corner peak!
+    # Balanced symmetric off-shoulder scoop: center cleavage shows cleanly at y=1.172,
+    # sweeping gracefully across collarbones to y=1.216 at outer shoulders and full sleeves
     t = np.clip(ax / 0.122, 0.0, 1.0)
     u_curve = t * t * (1.55 - 0.55 * t)
-    front_y = np.where(
-        x > 0.0,
-        1.132 + 0.044 * u_curve,
-        1.132 + 0.062 * u_curve,
-    )
-    back_y = 1.205 + 0.022 * np.clip(ax / 0.122, 0.0, 1.0)
+    front_y = 1.172 + 0.044 * u_curve
+    back_y = 1.218 + 0.020 * np.clip(ax / 0.122, 0.0, 1.0)
     is_back = np.clip((z - 0.012) / 0.024, 0.0, 1.0)
     torso_y = front_y * (1.0 - is_back) + back_y * is_back
-    ab = np.clip((ax - 0.104) / 0.048, 0.0, 1.0)
+    ab = np.clip((ax - 0.106) / 0.048, 0.0, 1.0)
     arm_blend = ab * ab * (3.0 - 2.0 * ab)
-    return torso_y * (1.0 - arm_blend) + 1.288 * arm_blend
+    return torso_y * (1.0 - arm_blend) + 1.292 * arm_blend
 
 
 def style_crimson_knit_sweater(im: Image.Image, gltf: dict, bin_blob: bytearray) -> Image.Image:
@@ -478,13 +474,13 @@ def sculpt_d_cup_bust(gltf: dict, bin_blob: bytearray) -> None:
         if tops_verts:
             is_tops_arr[list(tops_verts)] = True
 
-        # Full rounded D-cup bust with deep cleavage valley
+        # Full rounded perky D-cup bust positioned naturally higher on chest (cy=1.174)
         for side in (-1.0, 1.0):
-            cx = side * 0.050
-            cy = 1.158
+            cx = side * 0.049
+            cy = 1.174
             cz = -0.098
-            dx = (pos[:, 0] - cx) / 0.062
-            dy = (pos[:, 1] - cy) / 0.066
+            dx = (pos[:, 0] - cx) / 0.060
+            dy = (pos[:, 1] - cy) / 0.064
             dz = (pos[:, 2] - cz) / 0.078
             dist2 = dx * dx + dy * dy + dz * dz
             mask = (dist2 < 1.0) & (pos[:, 2] < -0.036) & (pos[:, 0] * side > 0.005)
@@ -493,8 +489,8 @@ def sculpt_d_cup_bust(gltf: dict, bin_blob: bytearray) -> None:
                 # Tops receives +6mm extra forward bust clearance so skin never pokes through
                 extra = np.where(is_tops_arr[mask], 0.006, 0.0)
                 pos[mask, 2] -= 0.068 * w + extra
-                pos[mask, 0] += side * 0.006 * w
-                pos[mask, 1] -= 0.003 * w
+                pos[mask, 0] += side * 0.005 * w
+                pos[mask, 1] += 0.006 * w
 
         raw[:, :12] = np.frombuffer(pos.astype(np.float32).tobytes(), dtype=np.uint8).reshape(
             cnt, 12
