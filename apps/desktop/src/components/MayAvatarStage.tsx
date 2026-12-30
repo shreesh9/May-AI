@@ -40,8 +40,8 @@ export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
       0.1,
       20
     );
-    camera.position.set(0, 1.33, 1.18);
-    camera.lookAt(0, 1.25, 0);
+    camera.position.set(0, 1.29, 1.22);
+    camera.lookAt(0, 1.21, 0);
 
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -119,7 +119,14 @@ export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
     const clock = new THREE.Clock();
     let blinkTimer = 0;
     let nextBlink = 2.6;
+    let lastPointerTime = 0;
     let rafId = 0;
+    let hipsBaseY: number | null = null;
+
+    const onPointerTrack = () => {
+      lastPointerTime = clock.elapsedTime;
+    };
+    window.addEventListener("pointermove", onPointerTrack);
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
@@ -128,47 +135,107 @@ export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
       const vrm = vrmRef.current;
 
       if (vrm) {
-        // Subtle natural breathing & idle posture
-        const chest = vrm.humanoid?.getNormalizedBoneNode("upperChest") ?? vrm.humanoid?.getNormalizedBoneNode("chest");
+        const isAttentive =
+          speakingRef.current ||
+          moodRef.current === "focused" ||
+          moodRef.current === "playful" ||
+          moodRef.current === "surprised";
+
+        const hips = vrm.humanoid?.getNormalizedBoneNode("hips");
+        const spine = vrm.humanoid?.getNormalizedBoneNode("spine");
+        const chest =
+          vrm.humanoid?.getNormalizedBoneNode("upperChest") ??
+          vrm.humanoid?.getNormalizedBoneNode("chest");
+        const neck = vrm.humanoid?.getNormalizedBoneNode("neck");
         const head = vrm.humanoid?.getNormalizedBoneNode("head");
+        const leftShoulder = vrm.humanoid?.getNormalizedBoneNode("leftShoulder");
+        const rightShoulder = vrm.humanoid?.getNormalizedBoneNode("rightShoulder");
         const leftUpperArm = vrm.humanoid?.getNormalizedBoneNode("leftUpperArm");
         const rightUpperArm = vrm.humanoid?.getNormalizedBoneNode("rightUpperArm");
-
-        if (chest) {
-          chest.rotation.x = Math.sin(elapsed * 1.4) * 0.018;
-        }
-        if (head) {
-          const moodTilt = moodRef.current === "playful" ? 0.06 : moodRef.current === "sarcastic" ? -0.05 : 0;
-          head.rotation.z = moodTilt + Math.sin(elapsed * 0.85) * 0.03;
-          head.rotation.y = Math.sin(elapsed * 0.52) * 0.05;
-        }
-        // Relaxed natural arms-down pose instead of T-pose
         const leftLowerArm = vrm.humanoid?.getNormalizedBoneNode("leftLowerArm");
         const rightLowerArm = vrm.humanoid?.getNormalizedBoneNode("rightLowerArm");
-        if (leftUpperArm) leftUpperArm.rotation.z = 1.22 + Math.sin(elapsed * 1.4) * 0.012;
-        if (rightUpperArm) rightUpperArm.rotation.z = -1.22 - Math.sin(elapsed * 1.4) * 0.012;
-        if (leftLowerArm) leftLowerArm.rotation.y = -0.18;
-        if (rightLowerArm) rightLowerArm.rotation.y = 0.18;
 
-        // Natural blinking
+        // Slow Wuthering-Waves-style idle vertical bounce + organic breathing that drives Bust & Hair SpringBones
+        if (hips) {
+          if (hipsBaseY === null) hipsBaseY = hips.position.y;
+          const bounceAmp = isAttentive ? 0.0055 : 0.0085;
+          const bounceFreq = isAttentive ? 1.55 : 1.02;
+          hips.position.y =
+            hipsBaseY +
+            Math.sin(elapsed * bounceFreq) * bounceAmp +
+            Math.sin(elapsed * (bounceFreq * 2.0)) * (bounceAmp * 0.25);
+          hips.rotation.z = Math.sin(elapsed * 0.45) * (isAttentive ? 0.008 : 0.018);
+        }
+        if (spine) {
+          spine.rotation.x = Math.sin(elapsed * 1.02 - 0.5) * 0.018 + (isAttentive ? -0.015 : 0.01);
+          spine.rotation.z = Math.sin(elapsed * 0.45) * (isAttentive ? -0.008 : -0.016);
+        }
+        if (chest) {
+          chest.rotation.x = Math.sin(elapsed * 1.02 - 0.8) * 0.022 + (isAttentive ? -0.02 : 0.008);
+        }
+
+        // Bored head drift vs locked-in attentive posture
+        if (!isAttentive && elapsed - lastPointerTime > 2.5) {
+          lookTarget.position.set(
+            Math.sin(elapsed * 0.35) * 0.38,
+            1.33 + Math.sin(elapsed * 0.55) * 0.08,
+            1.5
+          );
+        } else if (isAttentive && elapsed - lastPointerTime > 2.5) {
+          lookTarget.position.set(0, 1.38, 1.5);
+        }
+
+        if (neck && head) {
+          if (isAttentive) {
+            const moodTilt = moodRef.current === "playful" ? 0.07 : 0;
+            neck.rotation.z = moodTilt * 0.35;
+            head.rotation.z = moodTilt + Math.sin(elapsed * 0.9) * 0.025;
+            head.rotation.x = -0.025 + Math.sin(elapsed * 1.4) * 0.015;
+            head.rotation.y = Math.sin(elapsed * 0.55) * 0.035;
+          } else {
+            // Bored slight lazy tilt & slow sigh sway
+            neck.rotation.z = -0.022;
+            head.rotation.z = -0.048 + Math.sin(elapsed * 0.65) * 0.022;
+            head.rotation.x = 0.035 + Math.sin(elapsed * 1.02) * 0.015;
+            head.rotation.y = Math.sin(elapsed * 0.40) * 0.055;
+          }
+        }
+
+        // Relaxed natural arms-down pose so off-shoulder sweater hugs shoulders cleanly
+        if (leftShoulder) leftShoulder.rotation.z = -0.06;
+        if (rightShoulder) rightShoulder.rotation.z = 0.06;
+        if (leftUpperArm) {
+          leftUpperArm.rotation.z = 1.24 + Math.sin(elapsed * 1.02) * 0.014;
+          leftUpperArm.rotation.x = 0.05;
+        }
+        if (rightUpperArm) {
+          rightUpperArm.rotation.z = -1.24 - Math.sin(elapsed * 1.02) * 0.014;
+          rightUpperArm.rotation.x = 0.05;
+        }
+        if (leftLowerArm) leftLowerArm.rotation.y = -0.22;
+        if (rightLowerArm) rightLowerArm.rotation.y = 0.22;
+
+        // Half-lidded bored eyes when idle -> wide alert eyes when speaking/attentive
         blinkTimer += dt;
-        let blinkVal = 0;
+        let blinkWave = 0;
         if (blinkTimer > nextBlink) {
           const phase = blinkTimer - nextBlink;
           if (phase < 0.16) {
-            blinkVal = Math.sin((phase / 0.16) * Math.PI);
+            blinkWave = Math.sin((phase / 0.16) * Math.PI);
           } else {
             blinkTimer = 0;
-            nextBlink = 2.4 + Math.random() * 2.8;
+            nextBlink = isAttentive ? 2.8 + Math.random() * 2.5 : 2.1 + Math.random() * 2.2;
           }
         }
+        const boredHalfLid = isAttentive ? 0.0 : moodRef.current === "sarcastic" ? 0.34 : 0.27;
+        const blinkVal = Math.min(1, boredHalfLid + blinkWave * (1 - boredHalfLid));
 
         const em = vrm.expressionManager;
         if (em) {
           em.setValue("blink", blinkVal);
           em.setValue("happy", moodRef.current === "playful" ? 0.55 : 0.0);
-          em.setValue("angry", moodRef.current === "focused" ? 0.35 : 0.0);
-          em.setValue("relaxed", moodRef.current === "sarcastic" ? 0.5 : 0.12);
+          em.setValue("angry", moodRef.current === "focused" ? 0.32 : 0.0);
+          em.setValue("relaxed", isAttentive ? 0.06 : moodRef.current === "sarcastic" ? 0.48 : 0.18);
           em.setValue("surprised", moodRef.current === "surprised" ? 0.65 : 0.0);
 
           // Lip-sync driven by speech audio energy
@@ -198,6 +265,7 @@ export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
       cancelAnimationFrame(rafId);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointermove", onPointerTrack);
       renderer.dispose();
       if (renderer.domElement.parentElement === container) {
         container.removeChild(renderer.domElement);

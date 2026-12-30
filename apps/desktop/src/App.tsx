@@ -17,6 +17,15 @@ export const App: React.FC = () => {
   const [muted, setMuted] = useState(false);
   const [energy, setEnergy] = useState(0.08);
   const [activeTab, setActiveTab] = useState("HUD");
+  const [vrmVersion, setVrmVersion] = useState(0);
+
+  useEffect(() => {
+    const hot = (import.meta as unknown as { hot?: { on: (e: string, cb: () => void) => void } }).hot;
+    if (!hot) return;
+    hot.on("may:vrm-updated", () => setVrmVersion((v) => v + 1));
+  }, []);
+
+  const isAttentive = speaking || mood === "focused" || mood === "playful" || mood === "surprised";
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -42,7 +51,7 @@ export const App: React.FC = () => {
       <div className="top-bar">
         <div className="brand-pill">
           <span className="brand-dot" />
-          <span>MAY AI // STANDBY</span>
+          <span>{isAttentive ? "MAY AI // ATTENTIVE" : "MAY AI // STANDBY (BORED)"}</span>
         </div>
 
         <div className="pill-group">
@@ -91,7 +100,7 @@ export const App: React.FC = () => {
           mood={mood}
           speaking={speaking}
           energy={energy}
-          modelUrl="/models/may.vrm"
+          modelUrl={vrmVersion ? `/models/may.vrm?v=${vrmVersion}` : "/models/may.vrm"}
         />
       </div>
 
