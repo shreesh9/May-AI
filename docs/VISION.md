@@ -5,6 +5,8 @@
 * **Name:** May
 * **Activation:** Always-listening local wake word (`"Hey May"`)
 * **Color Palette:** Obsidian black (`#050507`) & deep/electric crimson red (`#FF1E42`, `#B80D2C`, `#5E0818`)
+* **Autonomous Living Personality:**
+  * May does not act like a blank command box. When opened or woken up, she reacts naturally to context (such as late-night hours, idle state, or ongoing work) with dry humor, playful teasing, and warm confidence before and while completing tasks.
 
 ## Visual Architecture
 
