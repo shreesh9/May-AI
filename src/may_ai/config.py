@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
 KNOWN_KEY_VARS: tuple[str, ...] = (
+    "MAY_API_KEY",
     "GEMINI_API_KEY",
     "OPENROUTER_API_KEY",
     "OPENAI_API_KEY",
@@ -18,7 +19,7 @@ KNOWN_KEY_VARS: tuple[str, ...] = (
 )
 
 _SECRET_PATTERN = re.compile(
-    r"(AIza[0-9A-Za-z\-_]{20,}|sk-[0-9A-Za-z\-_]{16,}|Bearer\s+[0-9A-Za-z\-_\.]{16,})"
+    r"(AIza[0-9A-Za-z\-_]{20,}|AQ\.[0-9A-Za-z\-_]{20,}|sk-[0-9A-Za-z\-_]{16,}|Bearer\s+[0-9A-Za-z\-_\.]{16,})"
 )
 
 

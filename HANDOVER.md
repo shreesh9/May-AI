@@ -1,20 +1,22 @@
 # May AI — Session Handover
 
 **Last Updated:** 2026-12-30  
-**Current Milestone:** Step 5B Complete — 21st.dev Minimal Obsidian-Crimson HUD, Raised Bust & Neckline, Bra Strap Removed & Offline Whisper STT Fixed  
+**Current Milestone:** Step 5C Complete — 21st.dev `QuantumNebula` + `SlideTabs` + `sfx.ts` HUD, Universal Multi-Provider API Routing, Teasing Idle & Distinct Mood Audio  
 **GitHub Repository:** `https://github.com/shreesh9/May-AI` (`main`)
 
 ---
 
-## What Was Completed in Step 5B
+## What Was Completed in Step 5C
 
-1. **Minimal 21st.dev Obsidian + Crimson HUD (`apps/desktop/src/App.tsx`, `src/styles.css`, `src/components/HudReticle.tsx`):**
-   * Replaced bulky card clutter with a minimal top status indicator, 21st.dev frosted glass dock with `lucide-react` icons & corner reticle brackets, hairline crimson reticle with 4-point star flares, collapsible glass sheet (`Chat`, `Voice`, `Motion`, `Settings`), and centered floating command capsule with crimson star pins.
-2. **3D May Proportions & Outfit Refinements (`scripts/build_may_vrm.py`, `scripts/build_om_pendant.py`, `apps/desktop/public/models/may.vrm`):**
-   * Raised D-cup bust placement (`cy = 1.174`) and tasteful off-shoulder neckline dip (`y = 1.172`) with standalone 3D Hindu Om (`ॐ`) pendant positioned cleanly above the neckline.
-   * Removed left bra strap & bra cup peek completely — clean shoulders and sweater top only.
-3. **Offline `"Hey May"` STT Fix (`src/may_ai/server.py`, `models/stt/tiny.en/`):**
-   * Fixed Windows `hf-xet` CAS download failure by staging `faster-whisper` (`tiny.en`, `int8`) locally into `models/stt/tiny.en/` via `httpx` + `certifi` (`local_files_only=True`).
+1. **Universal API Key & Provider Routing (`src/may_ai/brain.py`, `src/may_ai/config.py`, `src/may_ai/server.py`, `.env.example`):**
+   * Replaced Gemini-only settings with universal `MAY_API_KEY` + `MAY_API_PROVIDER` (`auto`, `gemini`, `openrouter`, `openai`, `anthropic`) plus local Ollama fallback and redacted `AQ.` / `AIza` / `sk-` tokens everywhere (`config.scrub_secrets`).
+   * Upgraded Gemini routing from deprecated `gemini-2.5-flash` (`404`) to `gemini-flash-lite-latest` with `thinkingBudget: 0` and concise `<16` word human-paced prompts (~`1.86s` reply).
+2. **Expressive Mood Voice Modulation & Speed Optimization (`src/may_ai/voice/engine.py`, `src/may_ai/server.py`):**
+   * Added ONNX Runtime `SessionOptions` (`ORT_ENABLE_ALL`, pinned intra-op threads) and bounded `max_tokens` for faster CPU synthesis.
+   * Wired per-mood vocal modulation (`sarcastic` / `playful` / `focused` / `surprised` / `neutral`) across `pitch_shift`, `temperature`, `top_p`, and studio warmth EQ, backed by an in-memory LRU WAV cache and startup warmup.
+3. **21st.dev HUD Upgrades & Teasing Default Idle (`apps/desktop/src/`):**
+   * Integrated red-variant `QuantumNebula` flat-array particle backdrop (`src/components/QuantumNebula.tsx`), spring-cursor `SlideTabs` top nav (`src/components/SlideTabs.tsx`), and WebAudio `playSfx` micro-ticks (`src/lib/sfx.ts`).
+   * Set May's default idle mood to **Teasing** (`sarcastic`) with half-lidded eyes and subtle smirk (`MayAvatarStage.tsx`), universal **API Key** + **Model Provider** Settings controls (`App.tsx`), and per-mood vocal sample playback.
 
 ---
 

@@ -147,17 +147,30 @@ class ChatterboxVoiceEngine:
                 f"Missing voice model files in {self.model_dir}: {', '.join(missing)}"
             )
 
+        import os
+
         import onnxruntime as ort
         from tokenizers import Tokenizer
 
+        opts = ort.SessionOptions()
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        opts.intra_op_num_threads = min(6, os.cpu_count() or 4)
+        opts.inter_op_num_threads = 1
+
         self._embed_tok = ort.InferenceSession(
-            str(self.model_dir / "onnx/embed_tokens_q4f16.onnx")
+            str(self.model_dir / "onnx/embed_tokens_q4f16.onnx"),
+            sess_options=opts,
+            providers=["CPUExecutionProvider"],
         )
         self._lm = ort.InferenceSession(
-            str(self.model_dir / "onnx/language_model_q4f16.onnx")
+            str(self.model_dir / "onnx/language_model_q4f16.onnx"),
+            sess_options=opts,
+            providers=["CPUExecutionProvider"],
         )
         self._cond_dec = ort.InferenceSession(
-            str(self.model_dir / "onnx/conditional_decoder_q4f16.onnx")
+            str(self.model_dir / "onnx/conditional_decoder_q4f16.onnx"),
+            sess_options=opts,
+            providers=["CPUExecutionProvider"],
         )
         self._tokenizer = Tokenizer.from_file(str(self.model_dir / "tokenizer.json"))
         self._loaded = True
@@ -175,10 +188,14 @@ class ChatterboxVoiceEngine:
         accent: VoiceAccent | str = VoiceAccent.UK,
         *,
         pitch_shift: float = 1.0,
-        max_tokens: int = 480,
+        temperature_override: float | None = None,
+        top_p_override: float | None = None,
+        low_boost_override: float | None = None,
+        high_cut_override: float | None = None,
+        max_tokens: int = 260,
         seed: int | None = None,
     ) -> SynthesisResult:
-        """Synthesize expressive speech for the requested accent."""
+        """Synthesize expressive speech for the requested accent and mood modulation."""
         cleaned = text.strip()
         if not cleaned:
             raise ValueError("Cannot synthesize empty text.")
@@ -226,8 +243,10 @@ class ChatterboxVoiceEngine:
             next_logits = apply_repetition_penalty(generated, logits[:, -1, :], penalty=1.2)
             tok = sample_top_p(
                 next_logits,
-                temperature=profile.temperature,
-                top_p=profile.top_p,
+                temperature=(
+                    profile.temperature if temperature_override is None else temperature_override
+                ),
+                top_p=profile.top_p if top_p_override is None else top_p_override,
                 rng=rng,
             )
             input_ids = np.array([[tok]], dtype=np.int64)
@@ -259,8 +278,12 @@ class ChatterboxVoiceEngine:
         wav = apply_studio_warmth(
             wav,
             SAMPLE_RATE,
-            low_boost_db=profile.low_boost_db,
-            high_cut_db=profile.high_cut_db,
+            low_boost_db=(
+                profile.low_boost_db if low_boost_override is None else low_boost_override
+            ),
+            high_cut_db=(
+                profile.high_cut_db if high_cut_override is None else high_cut_override
+            ),
             pitch_factor=final_pitch,
         )
 

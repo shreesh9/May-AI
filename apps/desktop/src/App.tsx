@@ -1,15 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AudioLines,
   Command,
   CornerDownLeft,
-  MessageSquare,
   Mic,
   MicOff,
   Minimize2,
   Maximize2,
   Play,
-  Settings2,
   Sparkles,
   Square,
   Volume2,
@@ -18,12 +15,32 @@ import {
 } from "lucide-react";
 import { HudReticle } from "./components/HudReticle";
 import { MayAvatarStage, MayMood } from "./components/MayAvatarStage";
+import { QuantumNebula } from "./components/QuantumNebula";
+import { SlideTabItem, SlideTabs } from "./components/SlideTabs";
+import { playSfx, primeSfx } from "./lib/sfx";
 
 const API_BASE = "http://127.0.0.1:8765";
 
 type Accent = "uk" | "us" | "indian";
 type ExecMode = "dry-run" | "background" | "drive" | "guide";
 type DrawerTab = "NONE" | "CHAT" | "VOICE" | "MOOD" | "SETTINGS";
+type PanelTab = Exclude<DrawerTab, "NONE">;
+type ApiProvider = "auto" | "gemini" | "openrouter" | "openai" | "anthropic";
+
+const NAV_TABS: SlideTabItem<PanelTab>[] = [
+  { id: "VOICE", label: "Voice" },
+  { id: "CHAT", label: "Chat" },
+  { id: "MOOD", label: "Motion" },
+  { id: "SETTINGS", label: "Settings" },
+];
+
+const PROVIDERS: { id: ApiProvider; label: string }[] = [
+  { id: "auto", label: "Auto" },
+  { id: "gemini", label: "Gemini" },
+  { id: "openrouter", label: "OpenRouter" },
+  { id: "openai", label: "OpenAI" },
+  { id: "anthropic", label: "Anthropic" },
+];
 
 interface ChatMessage {
   role: "user" | "may";
@@ -40,17 +57,39 @@ interface BackendHealth {
   mic_active: boolean;
   mic_error: string;
   keys: Record<string, boolean>;
+  has_api_key: boolean;
+  api_provider: ApiProvider;
   default_accent: Accent;
   default_mode: ExecMode;
   ollama_base_url: string;
 }
 
-const MOODS: { id: MayMood; label: string }[] = [
-  { id: "neutral", label: "Idle" },
-  { id: "playful", label: "Playful" },
-  { id: "focused", label: "Focused" },
-  { id: "sarcastic", label: "Teasing" },
-  { id: "surprised", label: "Alert" },
+const MOODS: { id: MayMood; label: string; sample: string }[] = [
+  {
+    id: "sarcastic",
+    label: "Teasing",
+    sample: "[chuckle] Trying to keep up with me? Go on then.",
+  },
+  {
+    id: "playful",
+    label: "Playful",
+    sample: "Mmm, alright — now you actually have my attention!",
+  },
+  {
+    id: "focused",
+    label: "Focused",
+    sample: "Locked in. Give me the target and watch.",
+  },
+  {
+    id: "surprised",
+    label: "Alert",
+    sample: "Wait — say that again? That caught me off guard.",
+  },
+  {
+    id: "neutral",
+    label: "Calm",
+    sample: "Right here, taking it slow. What do you need?",
+  },
 ];
 
 const ACCENTS: { id: Accent; short: string; label: string; sample: string }[] = [
@@ -84,7 +123,7 @@ function decodeBase64Bytes(b64: string): ArrayBuffer {
 }
 
 export const App: React.FC = () => {
-  const [mood, setMood] = useState<MayMood>("neutral");
+  const [mood, setMood] = useState<MayMood>("sarcastic");
   const [docked, setDocked] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -97,8 +136,9 @@ export const App: React.FC = () => {
   const [health, setHealth] = useState<BackendHealth | null>(null);
   const [accent, setAccent] = useState<Accent>("uk");
   const [execMode, setExecMode] = useState<ExecMode>("dry-run");
+  const [apiProvider, setApiProvider] = useState<ApiProvider>("auto");
   const [ollamaUrl, setOllamaUrl] = useState("http://127.0.0.1:11434/v1");
-  const [geminiKeyInput, setGeminiKeyInput] = useState("");
+  const [apiKeyInput, setApiKeyInput] = useState("");
   const [settingsMsg, setSettingsMsg] = useState("");
 
   const [micEnabled, setMicEnabled] = useState(false);
@@ -224,6 +264,7 @@ export const App: React.FC = () => {
       setHealth(h);
       setAccent(h.default_accent);
       setExecMode(h.default_mode);
+      if (h.api_provider) setApiProvider(h.api_provider);
       setOllamaUrl(h.ollama_base_url);
       setMicEnabled(h.mic_enabled);
     } catch {
@@ -282,7 +323,7 @@ export const App: React.FC = () => {
   }, [backendOnline, playAudioBase64, speaking]);
 
   const speakLine = useCallback(
-    async (text: string, targetAccent: Accent = accent, targetMood: MayMood = "playful") => {
+    async (text: string, targetAccent: Accent = accent, targetMood: MayMood = mood) => {
       if (!backendOnline) {
         setWhisper("Core audio engine offline — waiting for 127.0.0.1:8765.");
         return;
@@ -292,7 +333,7 @@ export const App: React.FC = () => {
         const resp = await fetch(`${API_BASE}/api/speak`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text, accent: targetAccent }),
+          body: JSON.stringify({ text, accent: targetAccent, mood: targetMood }),
         });
         if (!resp.ok) throw new Error(await resp.text());
         const data = (await resp.json()) as { audio_base64: string };
@@ -303,7 +344,7 @@ export const App: React.FC = () => {
         setBusyVoice(false);
       }
     },
-    [accent, backendOnline, playAudioBase64]
+    [accent, backendOnline, mood, playAudioBase64]
   );
 
   const sendChat = useCallback(
@@ -318,7 +359,7 @@ export const App: React.FC = () => {
         const resp = await fetch(`${API_BASE}/api/chat`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: clean, accent, speak: !muted }),
+          body: JSON.stringify({ prompt: clean, accent, mood, speak: !muted }),
         });
         if (!resp.ok) throw new Error(await resp.text());
         const data = (await resp.json()) as {
@@ -337,7 +378,7 @@ export const App: React.FC = () => {
         setBusyVoice(false);
       }
     },
-    [accent, muted, playAudioBase64]
+    [accent, mood, muted, playAudioBase64]
   );
 
   const toggleMic = useCallback(async () => {
@@ -364,7 +405,7 @@ export const App: React.FC = () => {
   }, [backendOnline, micEnabled]);
 
   const saveSettings = useCallback(
-    async (patch?: { accent?: Accent; mode?: ExecMode }) => {
+    async (patch?: { accent?: Accent; mode?: ExecMode; provider?: ApiProvider }) => {
       if (!backendOnline) return;
       try {
         const resp = await fetch(`${API_BASE}/api/settings`, {
@@ -373,12 +414,13 @@ export const App: React.FC = () => {
           body: JSON.stringify({
             default_accent: patch?.accent ?? accent,
             default_mode: patch?.mode ?? execMode,
+            api_provider: patch?.provider ?? apiProvider,
             ollama_base_url: ollamaUrl,
-            gemini_api_key: geminiKeyInput || undefined,
+            api_key: apiKeyInput || undefined,
           }),
         });
         if (resp.ok) {
-          setGeminiKeyInput("");
+          setApiKeyInput("");
           setSettingsMsg("Saved to local .env");
           await refreshHealth();
         }
@@ -386,18 +428,20 @@ export const App: React.FC = () => {
         setSettingsMsg(String(err));
       }
     },
-    [accent, backendOnline, execMode, geminiKeyInput, ollamaUrl, refreshHealth]
+    [accent, apiKeyInput, apiProvider, backendOnline, execMode, ollamaUrl, refreshHealth]
   );
 
   const toggleDrawer = (tab: DrawerTab) => setDrawer((cur) => (cur === tab ? "NONE" : tab));
 
   const isAttentive = speaking || mood === "focused" || mood === "playful" || mood === "surprised";
   const accentShort = ACCENTS.find((a) => a.id === accent)?.short ?? "UK";
+  const activeMoodObj = MOODS.find((m) => m.id === mood) ?? MOODS[0];
   const sampleLine = ACCENTS.find((a) => a.id === accent)?.sample ?? ACCENTS[0].sample;
 
   return (
     <div className="hud-shell">
-      <div className="hud-ambient" />
+      <QuantumNebula />
+      <div className="hud-vignette" />
 
       {/* Minimal Top Bar */}
       <header className="top-bar">
@@ -405,12 +449,18 @@ export const App: React.FC = () => {
           <span className={`status-dot ${speaking ? "hot" : micEnabled ? "live" : ""}`} />
           <span className="brand-title">MAY</span>
           <span className="brand-sub">
-            {speaking ? "SPEAKING" : isAttentive ? "ATTENTIVE" : micEnabled ? "LISTENING" : "IDLE"}
+            {speaking
+              ? "SPEAKING"
+              : isAttentive
+                ? "ATTENTIVE"
+                : micEnabled
+                  ? "LISTENING"
+                  : activeMoodObj.label.toUpperCase()}
           </span>
         </div>
 
-        {/* 21st.dev Minimal Frosted Dock */}
-        <nav className="glass-dock">
+        {/* 21st.dev Minimal Obsidian Dock + SlideTabs */}
+        <div className="glass-dock">
           <span className="bracket tl" />
           <span className="bracket tr" />
           <span className="bracket bl" />
@@ -418,59 +468,42 @@ export const App: React.FC = () => {
 
           <button
             className={`dock-btn ${micEnabled ? "active" : ""}`}
-            onClick={() => void toggleMic()}
+            onMouseEnter={() => playSfx("hover", muted)}
+            onClick={() => {
+              primeSfx();
+              playSfx("click", muted);
+              void toggleMic();
+            }}
             title='Toggle "Hey May" Wake Mic'
           >
-            {micEnabled ? <Mic size={15} /> : <MicOff size={15} />}
-            <span>{micEnabled ? "Listening" : "Mic"}</span>
+            {micEnabled ? <Mic size={14} /> : <MicOff size={14} />}
+            <span>{micEnabled ? "Live" : "Mic"}</span>
           </button>
 
-          <button
-            className={`dock-btn ${drawer === "VOICE" ? "active" : ""}`}
-            onClick={() => toggleDrawer("VOICE")}
-            title="Voice Accents & Mic"
-          >
-            <AudioLines size={15} />
-            <span>Voice</span>
-          </button>
+          <div className="dock-divider" />
 
-          <button
-            className={`dock-btn ${drawer === "CHAT" ? "active" : ""}`}
-            onClick={() => toggleDrawer("CHAT")}
-            title="Conversation & Commands"
-          >
-            <MessageSquare size={15} />
-            <span>Chat</span>
-          </button>
-
-          <button
-            className={`dock-btn ${drawer === "MOOD" ? "active" : ""}`}
-            onClick={() => toggleDrawer("MOOD")}
-            title="Expressions & Physics"
-          >
-            <Sparkles size={15} />
-            <span>Motion</span>
-          </button>
-
-          <button
-            className={`dock-btn ${drawer === "SETTINGS" ? "active" : ""}`}
-            onClick={() => toggleDrawer("SETTINGS")}
-            title="API Keys & Safety Settings"
-          >
-            <Settings2 size={15} />
-            <span>Settings</span>
-          </button>
+          <SlideTabs
+            tabs={NAV_TABS}
+            activeId={drawer === "NONE" ? null : drawer}
+            onSelect={(id) => toggleDrawer(id)}
+            muted={muted}
+          />
 
           <div className="dock-divider" />
 
           <button
             className={`dock-btn icon-only ${docked ? "active" : ""}`}
-            onClick={() => setDocked((v) => !v)}
+            onMouseEnter={() => playSfx("hover", muted)}
+            onClick={() => {
+              primeSfx();
+              playSfx("click", muted);
+              setDocked((v) => !v);
+            }}
             title={docked ? "Center Stage" : "Dock Corner"}
           >
-            {docked ? <Maximize2 size={15} /> : <Minimize2 size={15} />}
+            {docked ? <Maximize2 size={14} /> : <Minimize2 size={14} />}
           </button>
-        </nav>
+        </div>
       </header>
 
       {/* Full Stage Avatar + Reticle */}
@@ -562,15 +595,18 @@ export const App: React.FC = () => {
 
           {drawer === "MOOD" && (
             <div className="sheet-body">
-              <div className="field-label">EXPRESSION STATE</div>
+              <div className="field-label">EXPRESSION &amp; VOCAL TONE</div>
               <div className="chip-grid">
                 {MOODS.map((m) => (
                   <button
                     key={m.id}
                     className={`chip-btn ${mood === m.id ? "active" : ""}`}
                     onClick={() => {
+                      primeSfx();
+                      playSfx("click", muted);
                       setMood(m.id);
                       setImpulseTick((t) => t + 1);
+                      if (!muted) void speakLine(m.sample, accent, m.id);
                     }}
                   >
                     {m.label}
@@ -581,16 +617,21 @@ export const App: React.FC = () => {
               <div className="field-label">LIVE MOTION &amp; AUDIO</div>
               <button
                 className="list-row active"
-                onClick={() => setImpulseTick((t) => t + 1)}
+                onClick={() => {
+                  playSfx("click", muted);
+                  setImpulseTick((t) => t + 1);
+                }}
               >
                 <span>Trigger Bust &amp; Hair Bounce</span>
                 <Sparkles size={14} />
               </button>
               <button
                 className="list-row"
-                onClick={() => (speaking ? stopAudio() : void speakLine(sampleLine, accent, "sarcastic"))}
+                onClick={() =>
+                  speaking ? stopAudio() : void speakLine(activeMoodObj.sample, accent, mood)
+                }
               >
-                <span>{speaking ? "Stop Speaking" : "Speak Sample Line"}</span>
+                <span>{speaking ? "Stop Speaking" : `Speak (${activeMoodObj.label} Tone)`}</span>
                 {speaking ? <Square size={13} /> : <Play size={13} />}
               </button>
             </div>
@@ -614,13 +655,33 @@ export const App: React.FC = () => {
                 ))}
               </div>
 
-              <div className="field-label">GEMINI API KEY (LOCAL .ENV ONLY)</div>
+              <div className="field-label">MODEL PROVIDER</div>
+              <div className="quick-chips">
+                {PROVIDERS.map((p) => (
+                  <button
+                    key={p.id}
+                    className={`chip-btn ${apiProvider === p.id ? "active" : ""}`}
+                    onClick={() => {
+                      setApiProvider(p.id);
+                      void saveSettings({ provider: p.id });
+                    }}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="field-label">API KEY (LOCAL .ENV ONLY)</div>
               <input
                 className="glass-input"
                 type="password"
-                value={geminiKeyInput}
-                onChange={(e) => setGeminiKeyInput(e.target.value)}
-                placeholder={health?.keys?.GEMINI_API_KEY ? "Configured (replace key...)" : "Paste AIza... key"}
+                value={apiKeyInput}
+                onChange={(e) => setApiKeyInput(e.target.value)}
+                placeholder={
+                  health?.has_api_key
+                    ? "Configured in .env (enter to replace...)"
+                    : "Paste any API key (Gemini, OpenRouter, OpenAI, Anthropic)..."
+                }
               />
 
               <div className="field-label">OLLAMA ENDPOINT</div>
@@ -637,7 +698,9 @@ export const App: React.FC = () => {
 
               <div className="meta-card">
                 <div>Core · {backendOnline ? "Online (127.0.0.1:8765)" : "Offline"}</div>
-                <div>Gemini · {health?.keys?.GEMINI_API_KEY ? "Configured" : "Not Set"}</div>
+                <div>
+                  API · {health?.has_api_key ? `Configured (${apiProvider})` : "Local Fallback"}
+                </div>
                 {settingsMsg && <div className="msg-accent">{settingsMsg}</div>}
               </div>
             </div>
@@ -692,9 +755,11 @@ export const App: React.FC = () => {
           <button
             type="button"
             className="ghost-icon"
-            onClick={() => (speaking ? stopAudio() : void speakLine(sampleLine, accent, "playful"))}
+            onClick={() =>
+              speaking ? stopAudio() : void speakLine(activeMoodObj.sample, accent, mood)
+            }
             disabled={busyVoice}
-            title={speaking ? "Stop voice" : "Play voice sample"}
+            title={speaking ? "Stop voice" : `Speak (${activeMoodObj.label} tone)`}
           >
             {speaking ? <Square size={14} /> : <Play size={14} />}
           </button>

@@ -35,11 +35,16 @@ def test_configured_key_status_never_exposes_values() -> None:
 
 
 def test_scrub_secrets_redacts_tokens() -> None:
-    sample = "Error with AIzaFakeKey98765432109876543210 and sk-testsecret1234567890"
+    sample = (
+        "Error with AIzaFakeKey98765432109876543210, "
+        "AQ.FakeToken1234567890abcdefghijklmnop, "
+        "and sk-testsecret1234567890"
+    )
     scrubbed = scrub_secrets(sample)
     assert "AIzaFakeKey" not in scrubbed
+    assert "AQ.FakeToken" not in scrubbed
     assert "sk-testsecret" not in scrubbed
-    assert scrubbed.count("[REDACTED]") == 2
+    assert scrubbed.count("[REDACTED]") == 3
 
 
 def test_doctor_report_and_cli_hide_secret_values(capsys, monkeypatch, tmp_path: Path) -> None:

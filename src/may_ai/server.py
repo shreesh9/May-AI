@@ -9,7 +9,7 @@ import queue
 import re
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -82,12 +82,79 @@ def _get_stt():
     return _stt_model
 
 
-def _synth_wav_bytes(text: str, accent: VoiceAccent) -> bytes:
+_MOOD_VOICE_PROFILES: dict[str, dict[str, Any]] = {
+    "sarcastic": {
+        "pitch_shift": 0.962,
+        "temperature": 0.78,
+        "top_p": 0.92,
+        "low_boost_db": 2.4,
+        "high_cut_db": 1.2,
+        "seed": 42,
+    },
+    "playful": {
+        "pitch_shift": 1.042,
+        "temperature": 0.91,
+        "top_p": 0.95,
+        "low_boost_db": 0.4,
+        "high_cut_db": 0.0,
+        "seed": 77,
+    },
+    "focused": {
+        "pitch_shift": 0.985,
+        "temperature": 0.62,
+        "top_p": 0.84,
+        "low_boost_db": 1.1,
+        "high_cut_db": 0.5,
+        "seed": 19,
+    },
+    "surprised": {
+        "pitch_shift": 1.055,
+        "temperature": 0.92,
+        "top_p": 0.95,
+        "low_boost_db": 0.0,
+        "high_cut_db": 0.0,
+        "seed": 91,
+    },
+    "neutral": {
+        "pitch_shift": 0.992,
+        "temperature": 0.72,
+        "top_p": 0.90,
+        "low_boost_db": 1.4,
+        "high_cut_db": 0.8,
+        "seed": 11,
+    },
+}
+_audio_cache: OrderedDict[tuple[str, str, str], bytes] = OrderedDict()
+_AUDIO_CACHE_MAX = 32
+
+
+def _synth_wav_bytes(text: str, accent: VoiceAccent, mood: str = "sarcastic") -> bytes:
+    mood_key = mood if mood in _MOOD_VOICE_PROFILES else "sarcastic"
+    cache_key = (text.strip(), accent.value, mood_key)
     with _voice_lock:
-        res = _voice_engine.synthesize(text, accent=accent)
-    buf = io.BytesIO()
-    sf.write(buf, res.samples, res.sample_rate, format="WAV", subtype="PCM_16")
-    return buf.getvalue()
+        if cache_key in _audio_cache:
+            _audio_cache.move_to_end(cache_key)
+            return _audio_cache[cache_key]
+
+        profile = _MOOD_VOICE_PROFILES[mood_key]
+        res = _voice_engine.synthesize(
+            text,
+            accent=accent,
+            pitch_shift=profile["pitch_shift"],
+            temperature_override=profile["temperature"],
+            top_p_override=profile["top_p"],
+            low_boost_override=profile["low_boost_db"],
+            high_cut_override=profile["high_cut_db"],
+            max_tokens=240,
+            seed=profile["seed"],
+        )
+        buf = io.BytesIO()
+        sf.write(buf, res.samples, res.sample_rate, format="WAV", subtype="PCM_16")
+        wav_bytes = buf.getvalue()
+        _audio_cache[cache_key] = wav_bytes
+        if len(_audio_cache) > _AUDIO_CACHE_MAX:
+            _audio_cache.popitem(last=False)
+        return wav_bytes
 
 
 def _push_event(payload: dict[str, Any]) -> None:
@@ -204,8 +271,8 @@ class MicWakeListener:
 
             cfg = load_config(ROOT)
             clean_prompt = _WAKE_RE.sub("", text, count=1).strip(" ,.!?") or "Hey May"
-            reply = generate_reply(clean_prompt, cfg)
-            wav_bytes = _synth_wav_bytes(reply.text, cfg.default_accent)
+            reply = generate_reply(clean_prompt, cfg, mood="sarcastic")
+            wav_bytes = _synth_wav_bytes(reply.text, cfg.default_accent, mood=reply.mood)
             _push_event(
                 {
                     "type": "voice_turn",
@@ -230,6 +297,12 @@ def _warmup_models() -> None:
     try:
         if not _voice_engine.missing_runtime_files():
             _voice_engine.load()
+            cfg = load_config(ROOT)
+            _synth_wav_bytes(
+                "Mmm? Careful — say the word and I might actually listen.",
+                cfg.default_accent,
+                mood="sarcastic",
+            )
     except Exception:
         pass
 
@@ -258,11 +331,13 @@ app.add_middleware(
 class SpeakRequest(BaseModel):
     text: str
     accent: VoiceAccent | None = None
+    mood: str = "sarcastic"
 
 
 class ChatRequest(BaseModel):
     prompt: str
     accent: VoiceAccent | None = None
+    mood: str = "sarcastic"
     speak: bool = True
 
 
@@ -270,6 +345,8 @@ class SettingsUpdate(BaseModel):
     default_accent: VoiceAccent | None = None
     default_mode: ExecutionMode | None = None
     ollama_base_url: str | None = None
+    api_key: str | None = None
+    api_provider: str | None = None
     gemini_api_key: str | None = None
 
 
@@ -281,6 +358,7 @@ class MicToggleRequest(BaseModel):
 def health() -> dict[str, Any]:
     cfg: MayConfig = load_config(ROOT)
     missing_tts = _voice_engine.missing_runtime_files()
+    keys = configured_key_status()
     return {
         "status": "ok",
         "tts_ready": len(missing_tts) == 0,
@@ -290,7 +368,9 @@ def health() -> dict[str, Any]:
         "mic_enabled": _mic.enabled,
         "mic_active": _mic.listening_active,
         "mic_error": _mic.last_error,
-        "keys": configured_key_status(),
+        "keys": keys,
+        "has_api_key": any(keys.values()),
+        "api_provider": os.getenv("MAY_API_PROVIDER", "auto"),
         "default_accent": cfg.default_accent.value,
         "default_mode": cfg.default_mode.value,
         "ollama_base_url": cfg.ollama_base_url,
@@ -300,11 +380,14 @@ def health() -> dict[str, Any]:
 @app.get("/api/settings")
 def get_settings() -> dict[str, Any]:
     cfg = load_config(ROOT)
+    keys = configured_key_status()
     return {
         "default_accent": cfg.default_accent.value,
         "default_mode": cfg.default_mode.value,
         "ollama_base_url": cfg.ollama_base_url,
-        "keys": configured_key_status(),
+        "keys": keys,
+        "has_api_key": any(keys.values()),
+        "api_provider": os.getenv("MAY_API_PROVIDER", "auto"),
     }
 
 
@@ -324,10 +407,16 @@ def update_settings(req: SettingsUpdate) -> dict[str, Any]:
         clean_url = req.ollama_base_url.strip()
         os.environ["OLLAMA_BASE_URL"] = clean_url
         set_key(str(env_path), "OLLAMA_BASE_URL", clean_url)
-    if req.gemini_api_key is not None and req.gemini_api_key.strip():
-        clean_key = req.gemini_api_key.strip()
-        os.environ["GEMINI_API_KEY"] = clean_key
-        set_key(str(env_path), "GEMINI_API_KEY", clean_key)
+    if req.api_provider is not None and req.api_provider.strip():
+        clean_provider = req.api_provider.strip().lower()
+        os.environ["MAY_API_PROVIDER"] = clean_provider
+        set_key(str(env_path), "MAY_API_PROVIDER", clean_provider)
+
+    raw_key = req.api_key if (req.api_key and req.api_key.strip()) else req.gemini_api_key
+    if raw_key is not None and raw_key.strip():
+        clean_key = raw_key.strip()
+        os.environ["MAY_API_KEY"] = clean_key
+        set_key(str(env_path), "MAY_API_KEY", clean_key)
 
     return get_settings()
 
@@ -338,9 +427,10 @@ def speak(req: SpeakRequest) -> dict[str, Any]:
     accent = req.accent or cfg.default_accent
     if _voice_engine.missing_runtime_files():
         raise HTTPException(status_code=503, detail="Offline voice model files not downloaded.")
-    wav = _synth_wav_bytes(req.text, accent)
+    wav = _synth_wav_bytes(req.text, accent, mood=req.mood)
     return {
         "accent": accent.value,
+        "mood": req.mood,
         "audio_base64": base64.b64encode(wav).decode("ascii"),
     }
 
@@ -349,14 +439,15 @@ def speak(req: SpeakRequest) -> dict[str, Any]:
 def chat(req: ChatRequest) -> dict[str, Any]:
     cfg = load_config(ROOT)
     accent = req.accent or cfg.default_accent
-    reply = generate_reply(req.prompt, cfg)
+    reply = generate_reply(req.prompt, cfg, mood=req.mood)
     audio_b64 = ""
     if req.speak and not _voice_engine.missing_runtime_files():
-        wav = _synth_wav_bytes(reply.text, accent)
+        wav = _synth_wav_bytes(reply.text, accent, mood=reply.mood)
         audio_b64 = base64.b64encode(wav).decode("ascii")
     return {
         "reply": reply.text,
         "mood": reply.mood,
+        "provider": reply.provider,
         "action": reply.action_taken,
         "accent": accent.value,
         "audio_base64": audio_b64,

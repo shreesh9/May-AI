@@ -217,15 +217,21 @@ export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
 
         if (neck && head) {
           if (isAttentive) {
-            const moodTilt = moodRef.current === "playful" ? 0.075 : 0;
+            const moodTilt =
+              moodRef.current === "playful"
+                ? 0.075
+                : moodRef.current === "sarcastic"
+                  ? -0.055
+                  : 0;
             neck.rotation.z = moodTilt * 0.35;
             head.rotation.z = moodTilt + Math.sin(elapsed * 1.1) * 0.03;
             head.rotation.x = -0.022 + Math.sin(elapsed * 1.5) * 0.018;
             head.rotation.y = Math.sin(elapsed * 0.6) * 0.04;
           } else {
+            const idleTilt = moodRef.current === "sarcastic" ? -0.068 : -0.048;
             neck.rotation.z = -0.025;
-            head.rotation.z = -0.055 + Math.sin(elapsed * 0.7) * 0.028;
-            head.rotation.x = 0.032 + Math.sin(elapsed * 1.15) * 0.018;
+            head.rotation.z = idleTilt + Math.sin(elapsed * 0.7) * 0.028;
+            head.rotation.x = 0.028 + Math.sin(elapsed * 1.15) * 0.018;
             head.rotation.y = Math.sin(elapsed * 0.45) * 0.065;
           }
         }
@@ -244,7 +250,7 @@ export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
         if (leftLowerArm) leftLowerArm.rotation.y = -0.22;
         if (rightLowerArm) rightLowerArm.rotation.y = 0.22;
 
-        // Half-lidded bored eyes when idle -> wide alert eyes when speaking/attentive
+        // Expressive eye lid openness & knowing teasing smirk by mood
         blinkTimer += dt;
         let blinkWave = 0;
         if (blinkTimer > nextBlink) {
@@ -256,16 +262,27 @@ export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
             nextBlink = isAttentive ? 2.8 + Math.random() * 2.5 : 2.1 + Math.random() * 2.2;
           }
         }
-        const boredHalfLid = isAttentive ? 0.0 : moodRef.current === "sarcastic" ? 0.34 : 0.26;
-        const blinkVal = Math.min(1, boredHalfLid + blinkWave * (1 - boredHalfLid));
+        const restingLid = isAttentive
+          ? 0.0
+          : moodRef.current === "sarcastic"
+            ? 0.29
+            : 0.22;
+        const blinkVal = Math.min(1, restingLid + blinkWave * (1 - restingLid));
 
         const em = vrm.expressionManager;
         if (em) {
+          const m = moodRef.current;
           em.setValue("blink", blinkVal);
-          em.setValue("happy", moodRef.current === "playful" ? 0.55 : 0.0);
-          em.setValue("angry", moodRef.current === "focused" ? 0.32 : 0.0);
-          em.setValue("relaxed", isAttentive ? 0.06 : moodRef.current === "sarcastic" ? 0.48 : 0.18);
-          em.setValue("surprised", moodRef.current === "surprised" ? 0.65 : 0.0);
+          em.setValue(
+            "happy",
+            m === "playful" ? 0.58 : m === "sarcastic" ? 0.22 : 0.0
+          );
+          em.setValue("angry", m === "focused" ? 0.34 : 0.0);
+          em.setValue(
+            "relaxed",
+            m === "sarcastic" ? 0.44 : isAttentive ? 0.06 : 0.20
+          );
+          em.setValue("surprised", m === "surprised" ? 0.65 : 0.0);
 
           if (speakingRef.current) {
             const lvl = Math.min(1, energyRef.current * 2.2);
