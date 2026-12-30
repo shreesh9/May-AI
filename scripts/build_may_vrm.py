@@ -200,7 +200,39 @@ def style_body_cleavage_skin(
 
     overlay = overlay.filter(ImageFilter.GaussianBlur(radius=max(10, w // 85)))
     base = Image.fromarray(arr.astype(np.uint8), mode="RGBA")
-    return Image.alpha_composite(base, overlay)
+    comp = Image.alpha_composite(base, overlay)
+
+    # Mask Body skin alpha=0 well underneath the crimson sweater so bust bounce never pokes skin out
+    comp_arr = np.array(comp, dtype=np.float32)
+    p3_b = pos[tris]
+    u3_b = uv[tris]
+    hide_cut = _scoop_neck_y(p3_b[..., 0], p3_b[..., 2]) - 0.026
+    below_sweater = (hide_cut - p3_b[..., 1]) * (np.abs(p3_b[..., 0]) < 0.145)
+    body_hide = np.max(below_sweater, axis=1) > -0.005
+    for ti in np.flatnonzero(body_hide):
+        tu_v = np.clip(u3_b[ti, :, 0], 0.0, 1.0) * (w - 1)
+        tv_v = np.clip(u3_b[ti, :, 1], 0.0, 1.0) * (h - 1)
+        x0, x1 = max(0, int(np.floor(tu_v.min())) - 1), min(w - 1, int(np.ceil(tu_v.max())) + 1)
+        y0, y1 = max(0, int(np.floor(tv_v.min())) - 1), min(h - 1, int(np.ceil(tv_v.max())) + 1)
+        denom = (tv_v[1] - tv_v[2]) * (tu_v[0] - tu_v[2]) + (tu_v[2] - tu_v[1]) * (
+            tv_v[0] - tv_v[2]
+        )
+        if x1 < x0 or y1 < y0 or abs(denom) < 1e-4:
+            continue
+        gx, gy = np.meshgrid(np.arange(x0, x1 + 1), np.arange(y0, y1 + 1))
+        w0 = ((tv_v[1] - tv_v[2]) * (gx - tu_v[2]) + (tu_v[2] - tu_v[1]) * (gy - tu_v[2])) / denom
+        w1 = ((tv_v[2] - tv_v[0]) * (gx - tu_v[2]) + (tu_v[0] - tu_v[2]) * (gy - tu_v[2])) / denom
+        w2 = 1.0 - w0 - w1
+        inside = (w0 >= -0.04) & (w1 >= -0.04) & (w2 >= -0.04)
+        if not np.any(inside):
+            continue
+        xw = w0[inside] * p3_b[ti, 0, 0] + w1[inside] * p3_b[ti, 1, 0] + w2[inside] * p3_b[ti, 2, 0]
+        yw = w0[inside] * p3_b[ti, 0, 1] + w1[inside] * p3_b[ti, 1, 1] + w2[inside] * p3_b[ti, 2, 1]
+        zw = w0[inside] * p3_b[ti, 0, 2] + w1[inside] * p3_b[ti, 1, 2] + w2[inside] * p3_b[ti, 2, 2]
+        covered = (yw < (_scoop_neck_y(xw, zw) - 0.026)) & (yw > 0.84) & (np.abs(xw) < 0.142)
+        if np.any(covered):
+            comp_arr[gy[inside][covered], gx[inside][covered], 3] = 0.0
+    return Image.fromarray(comp_arr.astype(np.uint8), mode="RGBA")
 
 
 def style_smooth_normal_map(im: Image.Image) -> Image.Image:
@@ -348,7 +380,32 @@ def clip_off_shoulder_sweater(gltf: dict, bin_blob: bytearray) -> None:
     tri_pos = pos[tris]
     cx = tri_pos[:, :, 0].mean(axis=1)
     cy = tri_pos[:, :, 1].mean(axis=1)
-    is_hood = (cy > 1.272) & (np.abs(cx) < 0.145)
+
+    # Remove HoodString & Hood skinned triangles completely so no strings swing across cleavage
+    joints_list = gltf["skins"][0]["joints"]
+    hood_j = [
+        ji
+        for ji, nidx in enumerate(joints_list)
+        if "hood" in gltf["nodes"][nidx].get("name", "").lower()
+    ]
+    j_acc = gltf["accessors"][prim["attributes"]["JOINTS_0"]]
+    j_bv = gltf["bufferViews"][j_acc["bufferView"]]
+    j_st = j_bv.get("byteStride", 8)
+    j_off = j_bv.get("byteOffset", 0) + j_acc.get("byteOffset", 0)
+    j_dt = np.uint16 if j_acc["componentType"] == 5123 else np.uint8
+    j_nc = 8 if j_dt == np.uint16 else 4
+    j_raw = np.frombuffer(bin_blob[j_off : j_off + cnt * j_st], dtype=np.uint8).reshape(cnt, j_st)
+    j_arr = np.frombuffer(j_raw[:, :j_nc].tobytes(), dtype=j_dt).reshape(cnt, 4)
+    w_acc = gltf["accessors"][prim["attributes"]["WEIGHTS_0"]]
+    w_bv = gltf["bufferViews"][w_acc["bufferView"]]
+    w_st = w_bv.get("byteStride", 16)
+    w_off = w_bv.get("byteOffset", 0) + w_acc.get("byteOffset", 0)
+    w_raw = np.frombuffer(bin_blob[w_off : w_off + cnt * w_st], dtype=np.uint8).reshape(cnt, w_st)
+    w_arr = np.frombuffer(w_raw[:, :16].tobytes(), dtype=np.float32).reshape(cnt, 4)
+    is_hs_v = np.any(np.isin(j_arr, hood_j) & (w_arr > 0.05), axis=1)
+    is_hs_tri = np.any(is_hs_v[tris], axis=1)
+
+    is_hood = ((cy > 1.272) & (np.abs(cx) < 0.145)) | is_hs_tri
     keep = ~is_hood
     kept_tris = tris[keep].astype(dt)
     bv_idx = append_bytes(gltf, bin_blob, kept_tris.tobytes())
@@ -448,20 +505,20 @@ def sculpt_d_cup_bust(gltf: dict, bin_blob: bytearray) -> None:
 
 
 def tune_spring_physics(gltf: dict) -> None:
-    """Tune VRM SpringBone physics for smooth Wuthering-Waves-style bust and hair motion."""
+    """Tune VRM SpringBone physics for responsive Wuthering-Waves-style bust and hair motion."""
     sec = gltf.get("extensions", {}).get("VRM", {}).get("secondaryAnimation", {})
     for grp in sec.get("boneGroups", []):
         comment = (grp.get("comment") or "").lower()
         if "bust" in comment:
-            grp["stiffiness"] = 0.34
-            grp["gravityPower"] = 0.06
-            grp["dragForce"] = 0.16
+            grp["stiffiness"] = 0.32
+            grp["gravityPower"] = 0.05
+            grp["dragForce"] = 0.14
             grp["hitRadius"] = 0.032
         elif not comment:
-            # Hair spring bone chains
-            grp["stiffiness"] = 0.52
-            grp["gravityPower"] = 0.12
-            grp["dragForce"] = 0.24
+            # Keep hair fluid & bouncy without letting bangs/crown fly off head
+            grp["stiffiness"] = 0.56
+            grp["gravityPower"] = 0.04
+            grp["dragForce"] = 0.32
 
 
 def lengthen_straight_hair(gltf: dict, bin_blob: bytearray) -> None:

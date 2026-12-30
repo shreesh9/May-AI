@@ -10,6 +10,8 @@ interface MayAvatarStageProps {
   speaking: boolean;
   energy: number;
   modelUrl: string;
+  impulseTick?: number;
+  onPoke?: () => void;
 }
 
 export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
@@ -17,17 +19,26 @@ export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
   speaking,
   energy,
   modelUrl,
+  impulseTick = 0,
+  onPoke,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const vrmRef = useRef<VRM | null>(null);
   const moodRef = useRef<MayMood>(mood);
   const speakingRef = useRef<boolean>(speaking);
   const energyRef = useRef<number>(energy);
+  const impulseStartRef = useRef<number>(-10);
   const [status, setStatus] = useState<string>("Loading 3D May Avatar...");
 
   moodRef.current = mood;
   speakingRef.current = speaking;
   energyRef.current = energy;
+
+  useEffect(() => {
+    if (impulseTick > 0) {
+      impulseStartRef.current = performance.now() / 1000;
+    }
+  }, [impulseTick]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -40,8 +51,9 @@ export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
       0.1,
       20
     );
-    camera.position.set(0, 1.29, 1.22);
-    camera.lookAt(0, 1.21, 0);
+    // Frame entire head/hair crown, choker, Om pendant cleavage, and crimson sweater cleanly
+    camera.position.set(0, 1.28, 1.88);
+    camera.lookAt(0, 1.20, 0);
 
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -49,30 +61,30 @@ export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(renderer.domElement);
 
-    // Dramatic obsidian + crimson studio lighting
-    const ambient = new THREE.AmbientLight(0xffd6de, 0.55);
+    // Balanced studio lighting keeping pale porcelain skin crisp & sweater rich crimson
+    const ambient = new THREE.AmbientLight(0xf6eef2, 0.72);
     scene.add(ambient);
 
-    const keyLight = new THREE.DirectionalLight(0xfff1f4, 1.45);
-    keyLight.position.set(0.8, 1.8, 1.6);
+    const keyLight = new THREE.DirectionalLight(0xfffaf8, 0.92);
+    keyLight.position.set(0.6, 1.8, 1.8);
     scene.add(keyLight);
 
-    const crimsonRim = new THREE.DirectionalLight(0xff1e42, 2.6);
-    crimsonRim.position.set(-1.3, 1.5, -1.2);
+    const crimsonRim = new THREE.DirectionalLight(0xff1e42, 1.85);
+    crimsonRim.position.set(-1.2, 1.5, -1.3);
     scene.add(crimsonRim);
 
-    const crimsonFill = new THREE.PointLight(0xff1e42, 1.6, 5);
-    crimsonFill.position.set(0.9, 1.0, 0.8);
-    scene.add(crimsonFill);
+    const subtleFill = new THREE.PointLight(0xff8ca0, 0.35, 4);
+    subtleFill.position.set(0.8, 1.0, 1.1);
+    scene.add(subtleFill);
 
     const lookTarget = new THREE.Object3D();
-    lookTarget.position.set(0, 1.42, 1.5);
+    lookTarget.position.set(0, 1.38, 1.5);
     scene.add(lookTarget);
 
     const onPointerMove = (e: PointerEvent) => {
       const nx = (e.clientX / window.innerWidth) * 2 - 1;
       const ny = -((e.clientY / window.innerHeight) * 2 - 1);
-      lookTarget.position.set(nx * 0.65, 1.38 + ny * 0.35, 1.5);
+      lookTarget.position.set(nx * 0.65, 1.36 + ny * 0.35, 1.5);
     };
     window.addEventListener("pointermove", onPointerMove);
 
@@ -89,9 +101,13 @@ export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
           setStatus("Avatar loaded without VRM metadata");
           return;
         }
-        VRMUtils.removeUnnecessaryVertices(gltf.scene);
-        VRMUtils.combineSkeletons(gltf.scene);
-        VRMUtils.rotateVRM0(vrm);
+        try {
+          VRMUtils.removeUnnecessaryVertices(gltf.scene);
+          VRMUtils.combineSkeletons(gltf.scene);
+          VRMUtils.rotateVRM0(vrm);
+        } catch (vrmErr) {
+          console.error(vrmErr);
+        }
 
         vrm.scene.position.set(0, 0, 0);
         if (vrm.lookAt) {
@@ -130,7 +146,7 @@ export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
-      const dt = Math.min(clock.getDelta(), 0.05);
+      const dt = Math.min(clock.getDelta(), 0.025);
       const elapsed = clock.elapsedTime;
       const vrm = vrmRef.current;
 
@@ -155,23 +171,37 @@ export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
         const leftLowerArm = vrm.humanoid?.getNormalizedBoneNode("leftLowerArm");
         const rightLowerArm = vrm.humanoid?.getNormalizedBoneNode("rightLowerArm");
 
-        // Slow Wuthering-Waves-style idle vertical bounce + organic breathing that drives Bust & Hair SpringBones
+        // Decaying physics bounce impulse when poked / waking / speaking
+        const sinceImpulse = performance.now() / 1000 - impulseStartRef.current;
+        const jiggleY =
+          sinceImpulse >= 0 && sinceImpulse < 1.8
+            ? Math.exp(-sinceImpulse * 3.4) * Math.sin(sinceImpulse * 16.0) * 0.028
+            : 0;
+        const jiggleTilt =
+          sinceImpulse >= 0 && sinceImpulse < 1.8
+            ? Math.exp(-sinceImpulse * 3.6) * Math.cos(sinceImpulse * 13.0) * 0.045
+            : 0;
+
+        // Smooth Wuthering-Waves-style idle breath + subtle bounce driving Bust & Hair SpringBones
+        const freq = isAttentive ? 1.85 : 1.15;
+        const amp = isAttentive ? 0.011 : 0.016;
         if (hips) {
           if (hipsBaseY === null) hipsBaseY = hips.position.y;
-          const bounceAmp = isAttentive ? 0.0055 : 0.0085;
-          const bounceFreq = isAttentive ? 1.55 : 1.02;
           hips.position.y =
             hipsBaseY +
-            Math.sin(elapsed * bounceFreq) * bounceAmp +
-            Math.sin(elapsed * (bounceFreq * 2.0)) * (bounceAmp * 0.25);
-          hips.rotation.z = Math.sin(elapsed * 0.45) * (isAttentive ? 0.008 : 0.018);
+            Math.sin(elapsed * freq) * amp +
+            Math.sin(elapsed * (freq * 2.0)) * (amp * 0.25) +
+            jiggleY;
+          hips.rotation.z = Math.sin(elapsed * 0.55) * (isAttentive ? 0.012 : 0.024);
         }
         if (spine) {
-          spine.rotation.x = Math.sin(elapsed * 1.02 - 0.5) * 0.018 + (isAttentive ? -0.015 : 0.01);
-          spine.rotation.z = Math.sin(elapsed * 0.45) * (isAttentive ? -0.008 : -0.016);
+          spine.rotation.x =
+            Math.sin(elapsed * freq - 0.5) * 0.024 + (isAttentive ? -0.018 : 0.012) + jiggleTilt;
+          spine.rotation.z = Math.sin(elapsed * 0.55) * (isAttentive ? -0.010 : -0.022);
         }
         if (chest) {
-          chest.rotation.x = Math.sin(elapsed * 1.02 - 0.8) * 0.022 + (isAttentive ? -0.02 : 0.008);
+          chest.rotation.x =
+            Math.sin(elapsed * freq - 0.85) * 0.032 + (isAttentive ? -0.022 : 0.010) - jiggleTilt * 0.5;
         }
 
         // Bored head drift vs locked-in attentive posture
@@ -187,17 +217,16 @@ export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
 
         if (neck && head) {
           if (isAttentive) {
-            const moodTilt = moodRef.current === "playful" ? 0.07 : 0;
+            const moodTilt = moodRef.current === "playful" ? 0.075 : 0;
             neck.rotation.z = moodTilt * 0.35;
-            head.rotation.z = moodTilt + Math.sin(elapsed * 0.9) * 0.025;
-            head.rotation.x = -0.025 + Math.sin(elapsed * 1.4) * 0.015;
-            head.rotation.y = Math.sin(elapsed * 0.55) * 0.035;
+            head.rotation.z = moodTilt + Math.sin(elapsed * 1.1) * 0.03;
+            head.rotation.x = -0.022 + Math.sin(elapsed * 1.5) * 0.018;
+            head.rotation.y = Math.sin(elapsed * 0.6) * 0.04;
           } else {
-            // Bored slight lazy tilt & slow sigh sway
-            neck.rotation.z = -0.022;
-            head.rotation.z = -0.048 + Math.sin(elapsed * 0.65) * 0.022;
-            head.rotation.x = 0.035 + Math.sin(elapsed * 1.02) * 0.015;
-            head.rotation.y = Math.sin(elapsed * 0.40) * 0.055;
+            neck.rotation.z = -0.025;
+            head.rotation.z = -0.055 + Math.sin(elapsed * 0.7) * 0.028;
+            head.rotation.x = 0.032 + Math.sin(elapsed * 1.15) * 0.018;
+            head.rotation.y = Math.sin(elapsed * 0.45) * 0.065;
           }
         }
 
@@ -205,11 +234,11 @@ export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
         if (leftShoulder) leftShoulder.rotation.z = -0.06;
         if (rightShoulder) rightShoulder.rotation.z = 0.06;
         if (leftUpperArm) {
-          leftUpperArm.rotation.z = 1.24 + Math.sin(elapsed * 1.02) * 0.014;
+          leftUpperArm.rotation.z = 1.24 + Math.sin(elapsed * freq) * 0.018;
           leftUpperArm.rotation.x = 0.05;
         }
         if (rightUpperArm) {
-          rightUpperArm.rotation.z = -1.24 - Math.sin(elapsed * 1.02) * 0.014;
+          rightUpperArm.rotation.z = -1.24 - Math.sin(elapsed * freq) * 0.018;
           rightUpperArm.rotation.x = 0.05;
         }
         if (leftLowerArm) leftLowerArm.rotation.y = -0.22;
@@ -227,7 +256,7 @@ export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
             nextBlink = isAttentive ? 2.8 + Math.random() * 2.5 : 2.1 + Math.random() * 2.2;
           }
         }
-        const boredHalfLid = isAttentive ? 0.0 : moodRef.current === "sarcastic" ? 0.34 : 0.27;
+        const boredHalfLid = isAttentive ? 0.0 : moodRef.current === "sarcastic" ? 0.34 : 0.26;
         const blinkVal = Math.min(1, boredHalfLid + blinkWave * (1 - boredHalfLid));
 
         const em = vrm.expressionManager;
@@ -238,14 +267,13 @@ export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
           em.setValue("relaxed", isAttentive ? 0.06 : moodRef.current === "sarcastic" ? 0.48 : 0.18);
           em.setValue("surprised", moodRef.current === "surprised" ? 0.65 : 0.0);
 
-          // Lip-sync driven by speech audio energy
           if (speakingRef.current) {
-            const lvl = Math.min(1, energyRef.current * 1.8);
+            const lvl = Math.min(1, energyRef.current * 2.2);
             const waveA = Math.max(0, Math.sin(elapsed * 16) * 0.5 + 0.5) * lvl;
             const waveO = Math.max(0, Math.cos(elapsed * 11) * 0.4 + 0.3) * lvl;
-            em.setValue("aa", waveA * 0.78);
-            em.setValue("oh", waveO * 0.45);
-            em.setValue("ih", (1 - waveA) * lvl * 0.32);
+            em.setValue("aa", waveA * 0.85);
+            em.setValue("oh", waveO * 0.52);
+            em.setValue("ih", (1 - waveA) * lvl * 0.35);
           } else {
             em.setValue("aa", 0);
             em.setValue("oh", 0);
@@ -274,7 +302,8 @@ export const MayAvatarStage: React.FC<MayAvatarStageProps> = ({
   }, [modelUrl]);
 
   return (
-    <div className="avatar-canvas-wrap" ref={mountRef}>
+    <div className="avatar-canvas-wrap" onClick={onPoke}>
+      <div className="avatar-canvas-host" ref={mountRef} />
       {status && <div className="loading-banner">{status}</div>}
     </div>
   );

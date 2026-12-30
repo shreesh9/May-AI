@@ -1,31 +1,29 @@
 # May AI — Session Handover
 
 **Last Updated:** 2026-12-30  
-**Current Milestone:** Step 4C Complete — 3D May Visual Alignment, D-Cup Bust & Hair Physics, Bored/Attentive Modes & Live HMR Window  
+**Current Milestone:** Step 5 Complete — Fixed Live 3D Canvas, Responsive Bust/Hair Physics, Working HUD Tabs, Real Chatterbox Audio & Offline "Hey May" Wake Listener  
 **GitHub Repository:** `https://github.com/shreesh9/May-AI` (`main`)
 
 ---
 
-## What Was Completed in Step 4C
+## What Was Fixed & Built in Step 5
 
-1. **Updated 3D May Model (`apps/desktop/public/models/may.vrm` & `scripts/`):**
-   * **Reference-Aligned Outfit (`scripts/build_may_vrm.py`):** Off-shoulder deep crimson knit sweater (buttonless smooth knit rib texture + curved U-scoop neckline), exposed D-cup cleavage matched cleanly to pale porcelain face skin, obsidian-black mini-skirt, jet-black layered hair, and luminous crimson eyes.
-   * **Accessories (`scripts/build_om_pendant.py`):** Satin black bow choker with contoured hanging ribbon tails, standalone beveled 3D metallic Hindu Om (`ॐ`) pendant nestled in her cleavage, plus curved black lace bra strap and matte scalloped lace cup peek on the right shoulder.
-   * **Physics Tuning:** Tuned VRM `SpringBone` `Bust` and `Hair` chains alongside gentle slow idle vertical breath/bounce in `MayAvatarStage.tsx` for natural bust and hair motion.
-2. **Bored Idle vs. Attentive Behavior (`apps/desktop/src/components/MayAvatarStage.tsx`, `App.tsx`):**
-   * Idle mode features half-lidded bored eyes, relaxed sway, and slow drift.
-   * Speaking or active mood modes (`Playful`, `Focused`, `Alert`) wake her eyes wide, lock cursor attention, and drive mouth lip-sync.
-3. **Live-Refreshing Desktop Window (`apps/desktop/vite.config.ts`, `src-tauri/src/main.rs`, `Start May AI.cmd`):**
-   * Built `may-ai-desktop.exe` with `#![windows_subsystem = "windows"]` so no terminal or File Explorer window flashes open.
-   * Added Vite HMR `may:vrm-updated` watcher so changes to React, CSS, or `may.vrm` update live inside the already-open desktop window.
-4. **Workspace Cleanup:**
-   * Purged finalized voice samples and old intermediate scratch renders/temp glTF blobs.
+1. **Fixed Missing 3D Avatar & Framing (`apps/desktop/src/components/MayAvatarStage.tsx`, `src/styles.css`):**
+   * Isolated `<div class="avatar-canvas-host" ref={mountRef} />` from React's conditional `{status && ...}` banner so React 19 reconciliation never detaches the Three.js WebGL `<canvas>` when loading finishes.
+   * Pulled camera back (`(0, 1.28, 1.88)` looking at `(0, 1.20, 0)`) with balanced studio lighting so May's full head/hair, Om (`ॐ`) pendant cleavage, off-shoulder crimson sweater, and mini-skirt frame cleanly inside the reticle.
+2. **Cleaned 3D Outfit Mesh & Physics (`scripts/build_may_vrm.py`, `apps/desktop/public/models/may.vrm`):**
+   * Removed original `J_Sec_L/R_HoodString` and `Hood` triangles from `Tops` (`Body.baked` prim 4) and masked covered lower-torso skin alpha cleanly underneath the sweater so physics bounces never poke skin through fabric.
+   * Tuned VRM `SpringBone` `Bust` (`stiffiness=0.32, dragForce=0.14`) and `Hair` (`stiffiness=0.56, dragForce=0.32`), plus added `PHYSICS BOUNCE` and click-to-poke recoil impulse in `MayAvatarStage.tsx`.
+3. **Real Local Voice, Wake Mic & Conversational Core (`src/may_ai/server.py`, `src/may_ai/brain.py`):**
+   * **FastAPI Runtime (`127.0.0.1:8765`):** Serves `/api/health`, `/api/speak`, `/api/chat`, `/api/mic`, `/api/poll`, and `/api/settings` (auto-launched headless by `apps/desktop/src-tauri/src/lib.rs`).
+   * **Live Chatterbox Voice + WebAudio Lip-Sync:** Real ONNX synthesis (`UK`, `US`, `Indian` starter pack accents) played through WebAudio `AnalyserNode`, driving mouth expressions and reticle glow from live audio RMS.
+   * **Offline `"Hey May"` Mic Wake Listener:** Uses `sounddevice` 16 kHz capture + VAD + offline `faster-whisper` (`tiny.en`, `int8`, cached in `models/stt/`) to hear `"Hey May ..."` and trigger a full voice turn.
+   * **Interactive HUD Drawers (`apps/desktop/src/App.tsx`):** Implemented live drawers for `CHAT`, `VOICE`, `SETTINGS`, and `RESEARCH`.
 
 ---
 
-## Next Step (Step 5 — Right After User Visual Approval)
+## Next Step (Step 6 — After User Live Test & Feedback)
 
-1. Purge final `may_front_check.png` / `may_side_check.png` once 3D May is approved.
-2. Connect live `may_ai.voice` audio directly to May's mouth lip-sync & crimson reticle pulse.
-3. Add `"Hey May"` local wake-word listener (`openWakeWord`) + optional Voice ID + offline STT.
-4. Build May's living personality engine, instant OS commands, and safe Windows automation (`dry-run`, `background`, `drive`, `guide`, `Esc`-twice stop) + Gemini/Ollama Settings panel.
+1. Tune wake-word responsiveness and optional speaker-enrollment Voice ID so May only wakes to the owner's voice.
+2. Connect full UI Automation + Vision screen-action loop (`background`, `drive`, `guide`, `Esc`-twice kill switch) for multi-step desktop control.
+3. Add persistent local memory (`SQLite`), custom morning/evening briefs, and optional headless Windows release packaging (`PyInstaller` / NSIS installer).
